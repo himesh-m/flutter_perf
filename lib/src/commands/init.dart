@@ -202,7 +202,7 @@ String _template(
   String? phoneEntry,
 ) =>
     '''
-# flutter_perf settings - https://github.com/ihimesh7/flutter_perf#perfyaml
+# flutter_perf settings - https://github.com/himesh-m/flutter_perf#perfyaml
 app:
 ${flavor == null ? '  # flavor: production' : '  flavor: $flavor   # found: ${flavors.join(', ')}'}
   entry: $entry
