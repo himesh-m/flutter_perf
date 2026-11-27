@@ -73,7 +73,18 @@ Future<ReportResult> runReport(PerfConfig config, ReportOptions o) async {
   if (!o.quick) {
     if (o.device) {
       device = await Device.find(shell, id: o.deviceId);
-      if (device == null && o.deviceId == null) {
+      // Over Wi-Fi, iOS blocks Flutter from reaching the app unless it has Local Network access,
+      // and each phone step then hangs for minutes before failing.
+      if (device != null &&
+          device.ios &&
+          device.wireless &&
+          o.deviceId == null) {
+        stdout.writeln(
+          'flutter_perf: ${device.name.trim()} is connected over Wi-Fi - skipping startup and scroll. '
+          'Plug it in by USB, or pass --device ${device.id} to try Wi-Fi anyway',
+        );
+        device = null;
+      } else if (device == null && o.deviceId == null) {
         stdout.writeln(
           'flutter_perf: no phone plugged in - skipping startup and scroll (plug one in by USB)',
         );

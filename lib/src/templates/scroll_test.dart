@@ -26,6 +26,7 @@ String dartString(String s) {
 // Written into the app for a phone run and deleted after; see Timings.
 // __ENTRY__ and __STEPS__ are filled in from perf.yaml.
 const String scrollTest = r'''
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -105,8 +106,22 @@ Future<String?> _step(WidgetTester tester, String kind, String target, String va
     default:
       final Finder text = find.text(target);
       if (text.evaluate().isEmpty) return 'nothing on screen says "$target" to tap';
-      await tester.ensureVisible(text.first);
-      await tester.tap(text.first);
+      // The same text can be a title and a button; tap the one inside something tappable.
+      Finder hit = text.first;
+      for (int i = 0; i < text.evaluate().length; i++) {
+        final Finder tappable = find.ancestor(
+          of: text.at(i),
+          matching: find.byWidgetPredicate(
+            (Widget w) => w is InkResponse || w is CupertinoButton,
+          ),
+        );
+        if (tappable.evaluate().isNotEmpty) {
+          hit = text.at(i);
+          break;
+        }
+      }
+      await tester.ensureVisible(hit);
+      await tester.tap(hit);
       await _settle(tester);
       return null;
   }

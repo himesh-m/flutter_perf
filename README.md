@@ -78,7 +78,7 @@ A phone run also adds **What the fixes are worth**: a 1,000-row list and a 4000Ã
 ## The phone
 
 - **Plug it in by USB.** The first plugged-in phone is used; simulators and emulators are skipped because their timings mean nothing.
-- **iPhone:** Developer Mode on, the Mac trusted, a signing team Xcode can use. Keep it unlocked. Release flavors often can't be signed for a test phone, so `init` points phone runs at your dev flavor (`phone_flavor`). Over Wi-Fi, iOS has to allow the app on the local network, or Flutter can't reach it.
+- **iPhone:** Developer Mode on, the Mac trusted, a signing team Xcode can use. Keep it unlocked. Release flavors often can't be signed for a test phone, so `init` points phone runs at your dev flavor (`phone_flavor`). A Wi-Fi-connected iPhone is skipped, since iOS blocks Flutter from reaching the app unless it has Local Network access; pass `--device <id>` to try anyway.
 - **Android:** USB debugging on.
 - The scroll test runs your real `main()`. If the first screen has no list, set `scroll.steps` in `perf.yaml` to get to one: `type` into fields (found by label or hint), `tap` texts, `wait` for data. A login works this way; use test credentials only, since `perf.yaml` is committed. The older `scroll.tap: [A, B]` still works. Your `.env` files and config are used as they are.
 
