@@ -19,10 +19,10 @@
 Once per machine (needs Flutter on your PATH):
 
 ```bash
-dart pub global activate --source git <this repo's git URL>
+dart pub global activate --source git https://github.com/ihimesh7/flutter_perf.git
 ```
 
-Make sure `~/.pub-cache/bin` is on your PATH (`dart pub global` prints how if it isn't). To update, run the same command again.
+The repo is private: you need read access, and git must be able to sign in to GitHub (as it does for `git clone`). Make sure `~/.pub-cache/bin` is on your PATH (`dart pub global` prints how if it isn't). To update, run the same command again.
 
 ## Use it in a project
 
