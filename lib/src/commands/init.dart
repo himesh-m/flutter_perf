@@ -2,13 +2,15 @@ import 'dart:io';
 
 import 'package:flutter_perf/src/config.dart';
 import 'package:flutter_perf/src/measure/shell.dart';
+import 'package:flutter_perf/src/templates/claude_skill.dart';
 
-/// Sets a project up: perf.yaml from what it finds, .gitignore, integration_test, the push check.
+/// Sets a project up: perf.yaml from what it finds, .gitignore, integration_test, the push check, /perf.
 Future<int> runInit(
   String root, {
   bool hook = true,
   bool integrationTest = true,
   bool overwrite = false,
+  bool claude = true,
 }) async {
   if (!File('$root/pubspec.yaml').existsSync()) {
     stderr.writeln(
@@ -83,13 +85,17 @@ Future<int> runInit(
   }
 
   if (hook) await _installHook(root, shell);
-  stdout.writeln('''
+  if (claude) _installSkill(root, overwrite);
+  stdout.writeln(
+    '''
 
 Next:
   flutter_perf report          measure everything (plug a phone in by USB for startup and scroll)
   flutter_perf budgets         set size and startup budgets from that run
   flutter_perf baseline        save that run as perf_baseline.json and commit it
-  flutter_perf fix             fix what can be fixed automatically''');
+  flutter_perf fix             fix what can be fixed automatically
+  /perf                        in Claude Code: measure, fix everything, show before → after''',
+  );
   return 0;
 }
 
@@ -286,5 +292,20 @@ Future<void> _installHook(String root, Shell shell) async {
   await shell.run('chmod', <String>['+x', hook.path]);
   stdout.writeln(
     'flutter_perf: push check added to ${hook.path.substring(root.length + 1)}',
+  );
+}
+
+void _installSkill(String root, bool overwrite) {
+  final File skill = File('$root/.claude/skills/perf/SKILL.md');
+  if (skill.existsSync() && !overwrite) {
+    stdout.writeln(
+      'flutter_perf: .claude/skills/perf/SKILL.md already exists - kept',
+    );
+    return;
+  }
+  skill.parent.createSync(recursive: true);
+  skill.writeAsStringSync(claudeSkill.trimLeft());
+  stdout.writeln(
+    'flutter_perf: added /perf for Claude Code (.claude/skills/perf/SKILL.md - commit it to share)',
   );
 }

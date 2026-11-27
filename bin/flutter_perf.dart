@@ -120,7 +120,12 @@ class _Init extends Command<int> {
       ..addFlag(
         'overwrite',
         negatable: false,
-        help: 'Rewrite perf.yaml even if it exists.',
+        help: 'Rewrite perf.yaml and the /perf skill even if they exist.',
+      )
+      ..addFlag(
+        'claude',
+        defaultsTo: true,
+        help: 'Add the /perf skill for Claude Code (.claude/skills/perf).',
       );
   }
 
@@ -128,7 +133,7 @@ class _Init extends Command<int> {
   String get name => 'init';
   @override
   String get description =>
-      'Set this project up: perf.yaml, .gitignore, integration_test and the push check.';
+      'Set this project up: perf.yaml, .gitignore, integration_test, the push check and /perf for Claude Code.';
 
   @override
   Future<int> run() => runInit(
@@ -136,6 +141,7 @@ class _Init extends Command<int> {
     hook: argResults?.flag('hook') ?? true,
     integrationTest: argResults?.flag('integration-test') ?? true,
     overwrite: argResults?.flag('overwrite') ?? false,
+    claude: argResults?.flag('claude') ?? true,
   );
 }
 

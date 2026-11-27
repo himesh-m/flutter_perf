@@ -28,7 +28,7 @@ The repo is private: you need read access, and git must be able to sign in to Gi
 
 ```bash
 cd your_flutter_app
-flutter_perf init       # perf.yaml, .gitignore, integration_test, push check
+flutter_perf init       # perf.yaml, .gitignore, integration_test, push check, /perf
 flutter_perf report     # measure everything, score it, open the report
 flutter_perf budgets    # set size and startup budgets from that run
 flutter_perf baseline   # save that run as perf_baseline.json - commit it
@@ -47,6 +47,18 @@ Then, any time:
 Every run writes `build/flutter_perf/report.html`, `report.md` and `report.json`, and saves a copy in `.flutter_perf/history/` for the trend chart.
 
 Common options: `--device <id>`, `--no-phone`, `--no-apk`, `--no-ios`, `--baseline last|none|<file>`, `--no-open`. `flutter_perf <command> --help` lists them all.
+
+## With Claude Code: `/perf`
+
+`init` adds a `/perf` skill (`.claude/skills/perf/SKILL.md`; commit it so the team gets it). In Claude Code, type:
+
+```
+/perf            # full run: measure, plan, fix everything, verify, measure again
+/perf quick      # code only, no phone
+/perf startup    # one aspect: code, size, startup or scroll
+```
+
+Claude measures, shows a plan and waits for your yes. It then runs `flutter_perf fix`, fixes the findings `fix` leaves for you (horizontal rows, unsized images, app size, startup, janky scrolling), checks analyze and tests, and shows before → after. It doesn't commit. Skip the skill with `flutter_perf init --no-claude`.
 
 ## What it scores
 
