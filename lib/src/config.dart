@@ -1,0 +1,154 @@
+import 'dart:io';
+
+import 'package:yaml/yaml.dart';
+
+/// A project's perf.yaml, with defaults for anything left out.
+class PerfConfig {
+  PerfConfig({
+    required this.root,
+    required this.package,
+    this.flavor,
+    this.entry = 'lib/main.dart',
+    this.scrollTaps = const <String>[],
+    this.budgets = const <String, num>{},
+    this.imageWidget,
+    this.exclude = const <String>[],
+    this.typesRequired = true,
+  });
+
+  /// Reads `<root>/perf.yaml`; a project without one gets the defaults.
+  factory PerfConfig.load(String root) {
+    final File pubspec = File('$root/pubspec.yaml');
+    if (!pubspec.existsSync()) {
+      throw PerfConfigException(
+        'no pubspec.yaml in $root - run flutter_perf from a Flutter project',
+      );
+    }
+    final Object? spec = loadYaml(pubspec.readAsStringSync());
+    final String package = spec is YamlMap ? '${spec['name']}' : 'app';
+    final File file = File('$root/$fileName');
+    final Object? raw = file.existsSync()
+        ? loadYaml(file.readAsStringSync())
+        : null;
+    final YamlMap yaml = raw is YamlMap ? raw : YamlMap();
+    final YamlMap app = _map(yaml['app']);
+    final YamlMap scroll = _map(yaml['scroll']);
+    final YamlMap image = _map(yaml['image_widget']);
+    return PerfConfig(
+      root: root,
+      package: package,
+      flavor: _string(app['flavor']),
+      entry: _string(app['entry']) ?? 'lib/main.dart',
+      scrollTaps: _strings(scroll['tap']),
+      budgets: <String, num>{
+        ...defaultBudgets,
+        for (final MapEntry<Object?, Object?> e in _map(
+          yaml['budgets'],
+        ).entries)
+          if (e.value is num) '${e.key}': e.value as num,
+      },
+      imageWidget: image['class'] == null
+          ? null
+          : ImageWidget(
+              className: '${image['class']}',
+              import: '${image['import'] ?? ''}',
+              urlParam: _string(image['url_param']) ?? 'url',
+              params: _strings(image['params']).isEmpty
+                  ? const <String>[
+                      'key',
+                      'width',
+                      'height',
+                      'fit',
+                      'semanticLabel',
+                    ]
+                  : _strings(image['params']),
+            ),
+      exclude: <String>['lib/generated/', ..._strings(yaml['exclude'])],
+      typesRequired: _specifiesTypes(root),
+    );
+  }
+
+  static const String fileName = 'perf.yaml';
+
+  /// Timing and code budgets that hold for most apps; sizes are set per app by `flutter_perf budgets`.
+  static const Map<String, num> defaultBudgets = <String, num>{
+    'startup_ms': 1500,
+    'scroll_p90_build_ms': 8,
+    'scroll_p90_raster_ms': 8,
+    'jank_pct': 5,
+    'eager_lists': 0,
+    'full_size_images': 0,
+  };
+
+  final String root;
+  final String package;
+  final String? flavor;
+  final String entry;
+  final List<String> scrollTaps;
+  final Map<String, num> budgets;
+  final ImageWidget? imageWidget;
+  final List<String> exclude;
+
+  /// analysis_options.yaml turns on always_specify_types.
+  final bool typesRequired;
+
+  /// `--flavor x -t entry`, as flutter build / run / drive take them.
+  List<String> get targetArgs => <String>[
+    if (flavor case final String f) ...<String>['--flavor', f],
+    '-t',
+    entry,
+  ];
+
+  /// The import for [entry], as the scroll test imports the app.
+  String get entryImport =>
+      'package:$package/${entry.replaceFirst('lib/', '')}';
+
+  bool excluded(String relativePath) =>
+      exclude.any(
+        (String e) =>
+            relativePath.startsWith(e.replaceAll('**', '').replaceAll('*', '')),
+      ) ||
+      relativePath.endsWith('.g.dart') ||
+      relativePath.endsWith('.freezed.dart') ||
+      relativePath.endsWith('.gen.dart') ||
+      relativePath.endsWith('.mocks.dart');
+
+  static bool _specifiesTypes(String root) {
+    final File f = File('$root/analysis_options.yaml');
+    return f.existsSync() &&
+        RegExp(
+          r'always_specify_types(\s*:\s*true)?\s*$',
+          multiLine: true,
+        ).hasMatch(f.readAsStringSync());
+  }
+
+  static YamlMap _map(Object? v) => v is YamlMap ? v : YamlMap();
+  static String? _string(Object? v) => v == null || '$v'.isEmpty ? null : '$v';
+  static List<String> _strings(Object? v) => v is YamlList
+      ? <String>[for (final Object? x in v) '$x']
+      : const <String>[];
+}
+
+/// The app's own widget for remote images that decode at the drawn size.
+class ImageWidget {
+  const ImageWidget({
+    required this.className,
+    required this.import,
+    required this.urlParam,
+    required this.params,
+  });
+
+  final String className;
+  final String import;
+  final String urlParam;
+  final List<String> params;
+}
+
+class PerfConfigException implements Exception {
+  PerfConfigException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}

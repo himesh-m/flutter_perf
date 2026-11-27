@@ -1,0 +1,7 @@
+linter:
+  rules:
+    - always_specify_types
+    - always_use_package_imports
+    - avoid_print
+    - prefer_final_locals
+    - unawaited_futures

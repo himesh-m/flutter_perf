@@ -1,0 +1,19 @@
+name: flutter_perf
+description: Performance scorecard for any Flutter app - scores size, startup, scrolling and code out of 100, fixes the common problems, and shows before vs after.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+executables:
+  flutter_perf: flutter_perf
+
+dependencies:
+  analyzer: 14.5.0
+  args: ^2.6.0
+  dart_style: ^3.1.14
+  yaml: ^3.1.2
+
+dev_dependencies:
+  test: ^1.25.0
