@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_perf/src/config.dart';
+import 'package:flutter_perf/src/templates/scroll_test.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -44,7 +45,10 @@ exclude: [lib/legacy/]
       '-t',
       'lib/main_prod.dart',
     ]);
-    expect(c.scrollTaps, <String>['Shop', 'All items']);
+    expect(c.scrollSteps, <ScrollStep>[
+      const ScrollStep.tap('Shop'),
+      const ScrollStep.tap('All items'),
+    ]);
     expect(c.budgets['apk_mb'], 22.5);
     expect(c.budgets['startup_ms'], 900);
     expect(c.budgets['jank_pct'], 5);
@@ -53,6 +57,49 @@ exclude: [lib/legacy/]
     expect(c.excluded('lib/legacy/old.dart'), isTrue);
     expect(c.excluded('lib/models/user.g.dart'), isTrue);
     expect(c.excluded('lib/home.dart'), isFalse);
+  });
+
+  test('scroll.steps taps, types into fields in order, and waits', () {
+    File('${dir.path}/perf.yaml').writeAsStringSync('''
+scroll:
+  steps:
+    - type: {Email: perf@example.com, Password: perf1234}
+    - tap: Login
+    - wait: 2
+''');
+    expect(PerfConfig.load(dir.path).scrollSteps, <ScrollStep>[
+      const ScrollStep.type('Email', 'perf@example.com'),
+      const ScrollStep.type('Password', 'perf1234'),
+      const ScrollStep.tap('Login'),
+      ScrollStep.wait(2),
+    ]);
+  });
+
+  test('a scroll step that is not tap, type or wait is refused', () {
+    File('${dir.path}/perf.yaml').writeAsStringSync('''
+scroll:
+  steps:
+    - swipe: left
+''');
+    expect(
+      () => PerfConfig.load(dir.path),
+      throwsA(isA<PerfConfigException>()),
+    );
+  });
+
+  test('the scroll test gets the steps as safe Dart strings', () {
+    final String code = scrollTestFor('package:shop/main.dart', <ScrollStep>[
+      const ScrollStep.type('Email', r"o'neil$x\y"),
+      const ScrollStep.tap('Login'),
+    ]);
+    expect(code, contains("import 'package:shop/main.dart' as app;"));
+    expect(
+      code,
+      contains(
+        r"<String>['type', 'Email', 'o\'neil\$x\\y'], <String>['tap', 'Login', '']",
+      ),
+    );
+    expect(code, isNot(contains('__STEPS__')));
   });
 
   test('a folder without pubspec.yaml is refused', () {

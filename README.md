@@ -69,7 +69,7 @@ Claude measures, shows a plan and waits for your yes. It then runs `flutter_perf
 | App size: Android APK (arm64) | Release build, obfuscated, Dart symbols split out | Android SDK |
 | App size: iOS app | Unsigned release build | macOS + Xcode |
 | Startup to first frame | Median of 5 cold starts in profile mode | a phone |
-| Scroll: p90 build / raster, janky frames | Opens the app, taps through `scroll.tap`, flings the biggest list | a phone |
+| Scroll: p90 build / raster, janky frames | Opens the app, follows `scroll.steps`, flings the biggest list | a phone |
 
 A phone run also adds **What the fixes are worth**: a 1,000-row list and a 4000×3000 photo measured without and with each fix, on your phone.
 
@@ -80,7 +80,7 @@ A phone run also adds **What the fixes are worth**: a 1,000-row list and a 4000�
 - **Plug it in by USB.** The first plugged-in phone is used; simulators and emulators are skipped because their timings mean nothing.
 - **iPhone:** Developer Mode on, the Mac trusted, a signing team Xcode can use. Keep it unlocked. Release flavors often can't be signed for a test phone, so `init` points phone runs at your dev flavor (`phone_flavor`). Over Wi-Fi, iOS has to allow the app on the local network, or Flutter can't reach it.
 - **Android:** USB debugging on.
-- The scroll test runs your real `main()`. If the first screen has no list, set `scroll.tap` in `perf.yaml` to the texts to tap on the way to one (for example a login-free tab). Your `.env` files and config are used as they are.
+- The scroll test runs your real `main()`. If the first screen has no list, set `scroll.steps` in `perf.yaml` to get to one: `type` into fields (found by label or hint), `tap` texts, `wait` for data. A login works this way; use test credentials only, since `perf.yaml` is committed. The older `scroll.tap: [A, B]` still works. Your `.env` files and config are used as they are.
 
 ## What `fix` changes
 
@@ -103,7 +103,10 @@ app:
   phone_flavor: development                # phone runs: a build your test phone can install
   phone_entry: lib/main_development.dart
 scroll:
-  tap: [Shop, All items]                   # texts to tap before scrolling
+  steps:                                   # how to reach the main list
+    - type: {Email: perf@example.com, Password: perf1234}   # field label or hint → text
+    - tap: Log in                          # any text on screen
+    - wait: 2                              # seconds, e.g. while data loads
 budgets:
   apk_mb: 25.8                             # set by flutter_perf budgets
   ios_app_mb: 32.1

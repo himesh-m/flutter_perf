@@ -1,5 +1,30 @@
+import 'package:flutter_perf/src/config.dart';
+
+/// The scroll test for an app, with perf.yaml's steps filled in.
+String scrollTestFor(String entryImport, List<ScrollStep> steps) => scrollTest
+    .replaceAll('__ENTRY__', entryImport)
+    .replaceAll(
+      '__STEPS__',
+      steps
+          .map(
+            (ScrollStep s) =>
+                '<String>[${dartString(s.kind)}, ${dartString(s.target)}, ${dartString(s.value)}]',
+          )
+          .join(', '),
+    );
+
+/// [s] as a single-quoted Dart string literal.
+String dartString(String s) {
+  final String escaped = s
+      .replaceAll(r'\', r'\\')
+      .replaceAll("'", r"\'")
+      .replaceAll(r'$', r'\$')
+      .replaceAll('\n', r'\n');
+  return "'$escaped'";
+}
+
 // Written into the app for a phone run and deleted after; see Timings.
-// __ENTRY__ and __TAPS__ are filled in from perf.yaml.
+// __ENTRY__ and __STEPS__ are filled in from perf.yaml.
 const String scrollTest = r'''
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,7 +32,7 @@ import 'package:integration_test/integration_test.dart';
 
 import '__ENTRY__' as app;
 
-// flutter_perf: opens the app, taps through perf.yaml's scroll.tap list, then flings the
+// flutter_perf: opens the app, follows perf.yaml's scroll steps (tap, type, wait), then flings the
 // biggest vertical list on screen up and down while recording frame times.
 void main() {
   final IntegrationTestWidgetsFlutterBinding binding =
@@ -16,14 +41,12 @@ void main() {
   testWidgets('flutter_perf scroll', (WidgetTester tester) async {
     app.main();
     await _settle(tester);
-    for (final String text in <String>[__TAPS__]) {
-      final Finder target = find.text(text);
-      if (target.evaluate().isEmpty) {
-        binding.reportData = <String, Object?>{'error': 'nothing on screen says "$text" to tap'};
+    for (final List<String> step in <List<String>>[__STEPS__]) {
+      final String? error = await _step(tester, step[0], step[1], step[2]);
+      if (error != null) {
+        binding.reportData = <String, Object?>{'error': error};
         return;
       }
-      await tester.tap(target.first);
-      await _settle(tester);
     }
 
     Finder? biggest;
@@ -40,7 +63,7 @@ void main() {
       }
     }
     if (biggest == null) {
-      binding.reportData = <String, Object?>{'error': 'no vertical list on the screen the app opens to - set scroll.tap in perf.yaml'};
+      binding.reportData = <String, Object?>{'error': 'no vertical list on the screen the app opens to - set scroll.steps in perf.yaml'};
       return;
     }
     final Finder list = biggest;
@@ -55,6 +78,38 @@ void main() {
       }
     }, reportKey: 'scroll');
   });
+}
+
+// One perf.yaml step; returns what went wrong, or null.
+Future<String?> _step(WidgetTester tester, String kind, String target, String value) async {
+  switch (kind) {
+    case 'wait':
+      await tester.pump(Duration(milliseconds: (double.parse(value) * 1000).round()));
+      await _settle(tester);
+      return null;
+    case 'type':
+      Finder field = find.byWidgetPredicate(
+        (Widget w) =>
+            w is TextField &&
+            (w.decoration?.labelText == target || w.decoration?.hintText == target),
+      );
+      if (field.evaluate().isEmpty) {
+        field = find.ancestor(of: find.text(target), matching: find.byType(TextField));
+      }
+      if (field.evaluate().isEmpty) return 'no text field labelled "$target" to type into';
+      await tester.enterText(field.first, value);
+      await tester.pump();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await _settle(tester);
+      return null;
+    default:
+      final Finder text = find.text(target);
+      if (text.evaluate().isEmpty) return 'nothing on screen says "$target" to tap';
+      await tester.ensureVisible(text.first);
+      await tester.tap(text.first);
+      await _settle(tester);
+      return null;
+  }
 }
 
 // Screens with endless animations never settle, so give up waiting after 5 seconds.

@@ -56,14 +56,9 @@ class Timings {
   Future<Map<String, num>> scroll() async {
     if (!_hasIntegrationTest) return <String, num>{};
     shell.step('profiling a scroll on ${device.name}');
-    final String taps = config.scrollTaps
-        .map((String t) => "'${t.replaceAll("'", r"\'")}'")
-        .join(', ');
     final Map<String, Object?> data = await _drive(
       'flutter_perf_scroll',
-      scrollTest
-          .replaceAll('__ENTRY__', config.entryImport)
-          .replaceAll('__TAPS__', taps),
+      scrollTestFor(config.entryImport, config.scrollSteps),
     );
     if (data['error'] case final Object error) {
       stdout.writeln('flutter_perf: scroll not measured - $error');

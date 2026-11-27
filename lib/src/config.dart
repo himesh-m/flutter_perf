@@ -11,7 +11,7 @@ class PerfConfig {
     this.entry = 'lib/main.dart',
     this.phoneFlavor,
     this.phoneEntry,
-    this.scrollTaps = const <String>[],
+    this.scrollSteps = const <ScrollStep>[],
     this.budgets = const <String, num>{},
     this.imageWidget,
     this.exclude = const <String>[],
@@ -43,7 +43,10 @@ class PerfConfig {
       entry: _string(app['entry']) ?? 'lib/main.dart',
       phoneFlavor: _string(app['phone_flavor']),
       phoneEntry: _string(app['phone_entry']),
-      scrollTaps: _strings(scroll['tap']),
+      scrollSteps: <ScrollStep>[
+        for (final String t in _strings(scroll['tap'])) ScrollStep.tap(t),
+        ..._steps(scroll['steps']),
+      ],
       budgets: <String, num>{
         ...defaultBudgets,
         for (final MapEntry<Object?, Object?> e in _map(
@@ -92,7 +95,9 @@ class PerfConfig {
   /// Flavor and entry for phone runs: often a dev flavor, since release ones may not sign for a test phone.
   final String? phoneFlavor;
   final String? phoneEntry;
-  final List<String> scrollTaps;
+
+  /// What to do, in order, to reach the list the scroll test flings.
+  final List<ScrollStep> scrollSteps;
   final Map<String, num> budgets;
   final ImageWidget? imageWidget;
   final List<String> exclude;
@@ -168,4 +173,55 @@ class PerfConfigException implements Exception {
 
   @override
   String toString() => message;
+}
+
+/// One step on the way to the list: tap a text, type into a field found by its label, or wait.
+class ScrollStep {
+  const ScrollStep.tap(this.target) : kind = 'tap', value = '';
+  const ScrollStep.type(this.target, this.value) : kind = 'type';
+  ScrollStep.wait(num seconds) : kind = 'wait', target = '', value = '$seconds';
+
+  final String kind;
+  final String target;
+  final String value;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScrollStep &&
+      other.kind == kind &&
+      other.target == target &&
+      other.value == value;
+
+  @override
+  int get hashCode => Object.hash(kind, target, value);
+
+  @override
+  String toString() => '$kind($target, $value)';
+}
+
+List<ScrollStep> _steps(Object? raw) {
+  if (raw == null) return const <ScrollStep>[];
+  if (raw is! YamlList) {
+    throw PerfConfigException('scroll.steps must be a list');
+  }
+  final List<ScrollStep> steps = <ScrollStep>[];
+  for (final Object? item in raw) {
+    final Object? tap = item is YamlMap ? item['tap'] : null;
+    final Object? type = item is YamlMap ? item['type'] : null;
+    final Object? wait = item is YamlMap ? item['wait'] : null;
+    if (item is YamlMap && item.length == 1 && tap != null) {
+      steps.add(ScrollStep.tap('$tap'));
+    } else if (item is YamlMap && item.length == 1 && type is YamlMap) {
+      for (final MapEntry<Object?, Object?> e in type.entries) {
+        steps.add(ScrollStep.type('${e.key}', '${e.value ?? ''}'));
+      }
+    } else if (item is YamlMap && item.length == 1 && wait is num) {
+      steps.add(ScrollStep.wait(wait));
+    } else {
+      throw PerfConfigException(
+        'scroll.steps: "$item" should be {tap: <text>}, {type: {<field label>: <text>}} or {wait: <seconds>}',
+      );
+    }
+  }
+  return steps;
 }

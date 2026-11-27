@@ -214,8 +214,13 @@ ${flavor == null ? '  # flavor: production' : '  flavor: $flavor   # found: ${fl
   entry: $entry
 ${phoneFlavor == null || phoneFlavor == flavor ? '' : '  # Phone runs (startup, scroll) use a build your test phone can install.\n  phone_flavor: $phoneFlavor\n  phone_entry: $phoneEntry\n'}
 scroll:
-  # Texts to tap, in order, to reach the screen with the main list before scrolling.
-  tap: []
+  # Steps, in order, to reach the screen with the main list before scrolling. Use test
+  # credentials only - this file is committed.
+  steps: []
+  # steps:
+  #   - type: {Email: perf@example.com, Password: perf1234}   # fields found by label or hint
+  #   - tap: Login                                          # any text on screen
+  #   - wait: 2                                             # seconds, e.g. for data to load
 
 budgets:
   # Sizes in MB - flutter_perf budgets sets them from your first full run.

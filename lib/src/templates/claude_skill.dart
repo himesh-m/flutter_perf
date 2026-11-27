@@ -22,6 +22,9 @@ the score as far as it safely goes, then show before → after. Arguments, if gi
 - Read `build/flutter_perf/report.md` (the scorecard), `report.json` (`scores`, `metrics`,
   `overall`) and `findings.txt` (`file:line: [rule] problem`). Failed steps leave logs in
   `build/flutter_perf/logs/`.
+- Scroll not measured because the first screen has no list? Read the app's first screens and
+  set `scroll.steps` in `perf.yaml` (`type` into fields by label, `tap` texts, `wait` seconds)
+  to reach the main list, with test credentials only. Show the user, then measure again.
 - Copy `build/flutter_perf/report.json` to `build/flutter_perf-start.json`; that is the "before".
 - Before touching code: `git status`. Ask the user to commit or stash if there are changes in
   files you will edit.
