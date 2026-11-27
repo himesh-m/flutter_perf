@@ -31,9 +31,24 @@ Future<int> runInit(
             orElse: () => flavors.first,
           );
     final String entry = _entry(root, flavor);
+    // Phone runs need a build the test phone can install; release flavors often can't be signed for it.
+    final String? phoneFlavor = flavors
+        .where((String f) => RegExp(r'^dev').hasMatch(f))
+        .firstOrNull;
+    final String? phoneEntry = phoneFlavor == null
+        ? null
+        : _entry(root, phoneFlavor);
     final (String, String)? widget = _imageWidget(root);
     yaml.writeAsStringSync(
-      _template(flavor, flavors, entry, widget, PerfConfig.load(root).package),
+      _template(
+        flavor,
+        flavors,
+        entry,
+        widget,
+        PerfConfig.load(root).package,
+        phoneFlavor,
+        phoneEntry,
+      ),
     );
     stdout.writeln(
       'flutter_perf: wrote ${PerfConfig.fileName} (flavor: ${flavor ?? 'none'}, entry: $entry'
@@ -183,13 +198,15 @@ String _template(
   String entry,
   (String, String)? widget,
   String package,
+  String? phoneFlavor,
+  String? phoneEntry,
 ) =>
     '''
 # flutter_perf settings - https://github.com/<you>/flutter_perf#perfyaml
 app:
 ${flavor == null ? '  # flavor: production' : '  flavor: $flavor   # found: ${flavors.join(', ')}'}
   entry: $entry
-
+${phoneFlavor == null || phoneFlavor == flavor ? '' : '  # Phone runs (startup, scroll) use a build your test phone can install.\n  phone_flavor: $phoneFlavor\n  phone_entry: $phoneEntry\n'}
 scroll:
   # Texts to tap, in order, to reach the screen with the main list before scrolling.
   tap: []

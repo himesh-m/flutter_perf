@@ -9,6 +9,8 @@ class PerfConfig {
     required this.package,
     this.flavor,
     this.entry = 'lib/main.dart',
+    this.phoneFlavor,
+    this.phoneEntry,
     this.scrollTaps = const <String>[],
     this.budgets = const <String, num>{},
     this.imageWidget,
@@ -39,6 +41,8 @@ class PerfConfig {
       package: package,
       flavor: _string(app['flavor']),
       entry: _string(app['entry']) ?? 'lib/main.dart',
+      phoneFlavor: _string(app['phone_flavor']),
+      phoneEntry: _string(app['phone_entry']),
       scrollTaps: _strings(scroll['tap']),
       budgets: <String, num>{
         ...defaultBudgets,
@@ -84,6 +88,10 @@ class PerfConfig {
   final String package;
   final String? flavor;
   final String entry;
+
+  /// Flavor and entry for phone runs: often a dev flavor, since release ones may not sign for a test phone.
+  final String? phoneFlavor;
+  final String? phoneEntry;
   final List<String> scrollTaps;
   final Map<String, num> budgets;
   final ImageWidget? imageWidget;
@@ -99,9 +107,18 @@ class PerfConfig {
     entry,
   ];
 
-  /// The import for [entry], as the scroll test imports the app.
+  /// `--flavor x -t entry` for phone runs.
+  List<String> get phoneTargetArgs => <String>[
+    if (phoneFlavorOrDefault case final String f) ...<String>['--flavor', f],
+    '-t',
+    phoneEntry ?? entry,
+  ];
+
+  String? get phoneFlavorOrDefault => phoneFlavor ?? flavor;
+
+  /// The import for the phone entry, as the scroll test imports the app.
   String get entryImport =>
-      'package:$package/${entry.replaceFirst('lib/', '')}';
+      'package:$package/${(phoneEntry ?? entry).replaceFirst('lib/', '')}';
 
   bool excluded(String relativePath) =>
       exclude.any(

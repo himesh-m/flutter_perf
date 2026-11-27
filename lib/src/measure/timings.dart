@@ -30,14 +30,19 @@ class Timings {
         '--trace-startup',
         '-d',
         device.id,
-        ...config.targetArgs,
+        ...config.phoneTargetArgs,
       ], log: 'startup');
       final num? micros = asNum(
         readJson(info.path)['timeToFirstFrameRasterizedMicros'],
       );
       if (micros == null) {
+        final bool signing = File(
+          shell.logPath('startup'),
+        ).readAsStringSync().contains('Development Team');
         stdout.writeln(
-          'flutter_perf: startup run $i failed - see ${shell.logPath('startup')}',
+          'flutter_perf: startup run $i failed - see ${shell.logPath('startup')}'
+          '${signing ? '\n  This build could not be signed for the phone - set app.phone_flavor in perf.yaml '
+                    'to a flavor it can install (often development).' : ''}',
         );
         return null;
       }
@@ -150,7 +155,7 @@ class Timings {
   /// iOS flavor xcconfigs that pin FLUTTER_TARGET make flutter drive launch the app instead of
   /// the test, so on iOS those apps are driven through the plain Runner scheme.
   List<String> get _driveFlavor {
-    final String? flavor = config.flavor;
+    final String? flavor = config.phoneFlavorOrDefault;
     if (flavor == null) return const <String>[];
     if (device.ios) {
       final Directory xc = Directory('${config.root}/ios/Flutter');

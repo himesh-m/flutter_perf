@@ -66,7 +66,7 @@ A phone run also adds **What the fixes are worth**: a 1,000-row list and a 4000Ã
 ## The phone
 
 - **Plug it in by USB.** The first plugged-in phone is used; simulators and emulators are skipped because their timings mean nothing.
-- **iPhone:** Developer Mode on, the Mac trusted, a signing team Xcode can use. Keep it unlocked. Over Wi-Fi, iOS has to allow the app on the local network, or Flutter can't reach it.
+- **iPhone:** Developer Mode on, the Mac trusted, a signing team Xcode can use. Keep it unlocked. Release flavors often can't be signed for a test phone, so `init` points phone runs at your dev flavor (`phone_flavor`). Over Wi-Fi, iOS has to allow the app on the local network, or Flutter can't reach it.
 - **Android:** USB debugging on.
 - The scroll test runs your real `main()`. If the first screen has no list, set `scroll.tap` in `perf.yaml` to the texts to tap on the way to one (for example a login-free tab). Your `.env` files and config are used as they are.
 
@@ -88,6 +88,8 @@ Only the rewritten code is reformatted. Files with uncommitted changes are refus
 app:
   flavor: production                       # omit for apps without flavors
   entry: lib/main_production.dart
+  phone_flavor: development                # phone runs: a build your test phone can install
+  phone_entry: lib/main_development.dart
 scroll:
   tap: [Shop, All items]                   # texts to tap before scrolling
 budgets:
