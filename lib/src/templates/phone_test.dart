@@ -7,7 +7,12 @@ String phoneTestFor(
   List<ScrollStep> setup,
   List<ScrollScreen> screens, {
   required bool benchmark,
+  bool asyncMain = false,
 }) => phoneTest
+    .replaceAll(
+      '__CALL_MAIN__',
+      asyncMain ? 'await app.main();' : 'app.main();',
+    )
     .replaceAll('__ENTRY__', entryImport)
     .replaceAll('__SETUP__', _steps(setup))
     .replaceAll(
@@ -69,7 +74,8 @@ void main() {
   }
 
   testWidgets('flutter_perf scroll', (WidgetTester tester) async {
-    app.main();
+    // An async main() (loading .env, say) has to finish before the first screen exists.
+    __CALL_MAIN__
     await _settle(tester);
     for (final List<String> step in <List<String>>[__SETUP__]) {
       final String? error = await _step(tester, step[0], step[1], step[2]);
@@ -341,12 +347,31 @@ class _LazyList extends StatelessWidget {
 ''';
 
 const String driver = r'''
-import 'package:integration_test/integration_test_driver.dart';
+import 'dart:convert';
+import 'dart:io';
 
-// flutter_perf: saves what the test reports to build/__NAME__.json.
-Future<void> main() => integrationDriver(
-      responseDataCallback: (Map<String, dynamic>? data) async {
-        if (data != null) await writeResponseData(data, testOutputFilename: '__NAME__');
-      },
-    );
+// It comes with integration_test, so the app doesn't need to list it.
+// ignore: depend_on_referenced_packages
+import 'package:flutter_driver/flutter_driver.dart';
+import 'package:integration_test/common.dart';
+
+// flutter_perf: saves what the test reported to build/__NAME__.json even when a test failed
+// (integrationDriver drops it then), with the failures, so one app error doesn't lose the run.
+Future<void> main() async {
+  final FlutterDriver driver = await FlutterDriver.connect();
+  final String json = await driver.requestData(null, timeout: const Duration(minutes: 20));
+  final Response response = Response.fromJson(json);
+  await driver.close();
+  final Map<String, Object?> out = <String, Object?>{
+    ...?response.data,
+    'failures': <String>[
+      for (final Failure f in response.failureDetails ?? <Failure>[])
+        '${f.methodName}: ${f.details}',
+    ],
+  };
+  final File file = File('build/__NAME__.json');
+  await file.create(recursive: true);
+  await file.writeAsString(const JsonEncoder.withIndent('  ').convert(out));
+  exit(response.allTestsPassed ? 0 : 1);
+}
 ''';

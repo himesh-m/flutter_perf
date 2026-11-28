@@ -47,8 +47,18 @@ class Timings {
         config.scrollSteps,
         config.screens,
         benchmark: benchmark,
+        asyncMain: _asyncMain,
       ),
     );
+    for (final Object? f
+        in data['failures'] is List<Object?>
+            ? data['failures'] as List<Object?>
+            : <Object?>[]) {
+      // Often the app's own bug (a timer using context after dispose, say) - worth knowing.
+      stdout.writeln(
+        'flutter_perf: the app threw during the phone test - ${'$f'.split('\n').take(3).join(' ')}',
+      );
+    }
     final List<List<String>> screens = _screens(data, metrics);
     return PhoneResult(
       metrics,
@@ -193,6 +203,16 @@ class Timings {
   void _worst(Map<String, num> metrics, String key, num value) {
     final num? was = metrics[key];
     if (was == null || value > was) metrics[key] = value;
+  }
+
+  bool get _asyncMain {
+    final File entry = File(
+      '${config.root}/${config.phoneEntry ?? config.entry}',
+    );
+    return entry.existsSync() &&
+        RegExp(
+          r'Future(<void>)?\s+main\s*\(|main\s*\([^)]*\)\s*async',
+        ).hasMatch(entry.readAsStringSync());
   }
 
   bool get _hasIntegrationTest {
