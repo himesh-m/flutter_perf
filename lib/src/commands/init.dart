@@ -214,13 +214,19 @@ ${flavor == null ? '  # flavor: production' : '  flavor: $flavor   # found: ${fl
   entry: $entry
 ${phoneFlavor == null || phoneFlavor == flavor ? '' : '  # Phone runs (startup, scroll) use a build your test phone can install.\n  phone_flavor: $phoneFlavor\n  phone_entry: $phoneEntry\n'}
 scroll:
-  # Steps, in order, to reach the screen with the main list before scrolling. Use test
+  # Steps, in order, to get past the start (a login, say) before scrolling. Use test
   # credentials only - this file is committed.
   steps: []
   # steps:
   #   - type: {Email: perf@example.com, Password: perf1234}   # fields found by label or hint
   #   - tap: Login                                          # any text on screen
   #   - wait: 2                                             # seconds, e.g. for data to load
+  # Screens to scroll, each reached by its steps from where the last one ended. Without
+  # this, the screen the steps above end on is scrolled.
+  # screens:
+  #   - name: Patients
+  #   - name: Chat
+  #     steps: [{back: 1}, {tap: Chat}]
 
 budgets:
   # Sizes in MB - flutter_perf budgets sets them from your first full run.
@@ -232,6 +238,8 @@ budgets:
   jank_pct: 5
   eager_lists: 0
   full_size_images: 0
+  missing_const: 0
+  # memory_peak_mb:              # set by flutter_perf budgets
 
 # Your own widget for remote images that decodes at the drawn size; flutter_perf fix swaps
 # Image.network for it. Without one, fix adds cacheWidth/cacheHeight instead.

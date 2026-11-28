@@ -38,15 +38,16 @@ Then, any time:
 
 | Command | What it does | Time |
 |---|---|---|
-| `flutter_perf report` | Code scan, Android APK and iOS app size, plus startup, scroll and the fix benchmark on a plugged-in phone | ~12 min with a phone |
-| `flutter_perf report --quick` | Code scan only | seconds |
+| `flutter_perf report` | Code scan, Android APK and iOS app size with a breakdown by package, plus startup, scroll, memory and the fix benchmark on a plugged-in phone | ~10 min with a phone |
+| `flutter_perf report --quick` | Code scan only | under a minute |
 | `flutter_perf fix` | Plans fixes, applies the automatic ones after you say yes, checks analyze and tests, shows before → after | ~1 min |
+| `flutter_perf clean-assets` | Lists assets nothing refers to and deletes only the ones you say yes to, one by one | ~1 min |
 | `flutter_perf compare main` | Measures `main` and your branch the same way, then shows before → after | 2× a run |
 | `git push` | Runs `report --quick` and stops the push if a score dropped | seconds |
 
 Every run writes `build/flutter_perf/report.html`, `report.md` and `report.json`, and saves a copy in `.flutter_perf/history/` for the trend chart.
 
-Common options: `--device <id>`, `--no-phone`, `--no-apk`, `--no-ios`, `--baseline last|none|<file>`, `--no-open`. `flutter_perf <command> --help` lists them all.
+Common options: `--device <id>`, `--no-phone`, `--no-apk`, `--no-ios`, `--no-breakdown`, `--baseline last|none|<file>`, `--no-open`. `flutter_perf <command> --help` lists them all.
 
 ## With Claude Code: `/perf`
 
@@ -66,18 +67,27 @@ Claude measures, shows a plan and waits for your yes. It then runs `flutter_perf
 |---|---|---|
 | Code: lists that build every row | `ListView(children: …)`, or a `Column`/`Row` of data inside a scroll view | nothing |
 | Code: images decoded at full size | `Image.network` / `CachedNetworkImage` without a cache size, `NetworkImage` outside `ResizeImage` | nothing |
+| Code: widgets that could be const | The analyzer's `prefer_const_*` lints, switched on for the scan only | nothing |
 | App size: Android APK (arm64) | Release build, obfuscated, Dart symbols split out | Android SDK |
 | App size: iOS app | Unsigned release build | macOS + Xcode |
 | Startup to first frame | Median of 5 cold starts in profile mode | a phone |
-| Scroll: p90 build / raster, janky frames | Opens the app, follows `scroll.steps`, flings the biggest list | a phone |
+| Scroll: p90 build / raster, janky frames | Opens the app, follows `scroll.steps`, flings the biggest list on each of `scroll.screens`; the worst screen counts | a phone |
+| Memory: peak while scrolling | The app's peak memory (max RSS) after scrolling every screen, before the benchmark | a phone |
 
-A phone run also adds **What the fixes are worth**: a 1,000-row list and a 4000×3000 photo measured without and with each fix, on your phone.
+The report also shows:
+- **Biggest parts of the Android APK**: Dart code per package, native libraries, assets per package (one extra `--analyze-size` build; skip it with `--no-breakdown`).
+- **Scroll by screen**, when `scroll.screens` lists more than one.
+- **Assets nothing refers to**, for `clean-assets`.
+- **What the fixes are worth** on a phone run: a 1,000-row list and a 4000×3000 photo measured without and with each fix.
 
-**Scoring:** 100 at or under budget, falling in a straight line to 0 at twice the budget (10% over = 90). Code findings have a budget of 0 and cost 25 each. The overall score averages the aspects both runs measured.
+**Scoring:** 100 at or under budget, falling in a straight line to 0 at twice the budget (10% over = 90). Code findings have a budget of 0 and cost 25 each (missing `const`: 2 each). The overall score averages the aspects both runs measured.
+
+**Flavors:** sizes use `app.flavor` (what users download); phone runs use `app.phone_flavor` (a build the test phone can install). `init` picks a `prod…` and a `dev…` flavor. Nothing to pass on the command line.
 
 ## The phone
 
 - **Plug it in by USB.** The first plugged-in phone is used; simulators and emulators are skipped because their timings mean nothing.
+- **One app, two builds:** startup builds the app once and launches it 5 times; scroll, memory and the benchmark run from one test build. Both use the same flavor, so the phone ends up with one app.
 - **iPhone:** Developer Mode on, the Mac trusted, a signing team Xcode can use. Keep it unlocked. Release flavors often can't be signed for a test phone, so `init` points phone runs at your dev flavor (`phone_flavor`). A Wi-Fi-connected iPhone is skipped, since iOS blocks Flutter from reaching the app unless it has Local Network access; pass `--device <id>` to try anyway.
 - **Android:** USB debugging on.
 - The scroll test runs your real `main()`. If the first screen has no list, set `scroll.steps` in `perf.yaml` to get to one: `type` into fields (found by label or hint), `tap` texts, `wait` for data. A login works this way; use test credentials only, since `perf.yaml` is committed. The older `scroll.tap: [A, B]` still works. Your `.env` files and config are used as they are.
@@ -88,7 +98,9 @@ A phone run also adds **What the fixes are worth**: a 1,000-row list and a 4000�
 |---|---|---|
 | List that builds every row | `ListView(children: items.map(…).toList())`, `List.generate`, or a `Column` of data directly in a `SingleChildScrollView` → `ListView.builder` | The rows aren't a plain `.map`/`List.generate`, the `Column` sets layout `ListView` can't keep, it's a horizontal `Row` (needs a fixed height), or it sits in a `Column` without `Expanded` |
 | Image at full size | Gets `cacheWidth`/`cacheHeight` (`memCacheWidth` for `CachedNetworkImage`) at 3× its drawn size; or becomes your own sized-image widget if `image_widget` is set | It has no number for width or height, or it's a `NetworkImage` provider |
-| Size, startup, scroll timings | — | Always yours; the plan gives a hint for each |
+| Widget that could be const | `dart fix` adds `const` (after the list rewrites, so new code gets it too) | — |
+| Unused asset | Never by `fix`: run `clean-assets`, which asks per file | — |
+| Size, startup, scroll, memory | — | Always yours; the plan gives a hint for each |
 
 Only the rewritten code is reformatted. Files with uncommitted changes are refused unless you pass `--force`. If the fix adds analyzer errors or breaks tests that passed before, every file is put back as it was. Nothing is committed for you.
 
@@ -103,10 +115,14 @@ app:
   phone_flavor: development                # phone runs: a build your test phone can install
   phone_entry: lib/main_development.dart
 scroll:
-  steps:                                   # how to reach the main list
+  steps:                                   # once, at the start (a login, say)
     - type: {Email: perf@example.com, Password: perf1234}   # field label or hint → text
     - tap: Log in                          # any text on screen
     - wait: 2                              # seconds, e.g. while data loads
+  screens:                                 # optional: scroll several screens
+    - name: Shop
+    - name: Orders
+      steps: [{back: 1}, {tap: Orders}]    # back = the system back button
 budgets:
   apk_mb: 25.8                             # set by flutter_perf budgets
   ios_app_mb: 32.1
@@ -116,12 +132,23 @@ budgets:
   jank_pct: 5
   eager_lists: 0
   full_size_images: 0
+  missing_const: 0
+  memory_peak_mb: 260                      # set by flutter_perf budgets
 image_widget:                              # optional
   class: AppNetworkImage
   import: package:my_app/widgets/app_network_image.dart
   url_param: url
 exclude: [lib/legacy/]
 ```
+
+## Deleting unused assets
+
+`flutter_perf clean-assets` never deletes anything you didn't say yes to:
+
+1. An asset is only listed when nothing refers to it: Dart code (path, file name, name without extension, flutter_gen's `Assets.x.y`), the rest of `pubspec.yaml` and other root config (launcher icons, splash), and every Android, iOS, web and desktop file. A folder that code builds paths into (`'assets/images/$name'`) is kept whole, and an app that reads `AssetManifest` gets no suggestions at all.
+2. It asks per file: `y` delete, `n` keep (default), `a` this and the rest, `q` stop. Without a terminal it needs `--yes --only <path,...>` naming each one.
+3. It refuses if `pubspec.yaml` or those assets have uncommitted changes (`--force` to allow).
+4. It deletes them, removes their `pubspec.yaml` entries (and folders left empty), runs `pub get` and flutter_gen if you use it, then checks analyze and `flutter test` (which bundles every asset). If anything breaks, every file and `pubspec.yaml` go back as they were.
 
 ## The push check
 

@@ -12,6 +12,7 @@ class PerfConfig {
     this.phoneFlavor,
     this.phoneEntry,
     this.scrollSteps = const <ScrollStep>[],
+    this.scrollScreens = const <ScrollScreen>[],
     this.budgets = const <String, num>{},
     this.imageWidget,
     this.exclude = const <String>[],
@@ -47,6 +48,7 @@ class PerfConfig {
         for (final String t in _strings(scroll['tap'])) ScrollStep.tap(t),
         ..._steps(scroll['steps']),
       ],
+      scrollScreens: _screens(scroll['screens']),
       budgets: <String, num>{
         ...defaultBudgets,
         for (final MapEntry<Object?, Object?> e in _map(
@@ -85,6 +87,7 @@ class PerfConfig {
     'jank_pct': 5,
     'eager_lists': 0,
     'full_size_images': 0,
+    'missing_const': 0,
   };
 
   final String root;
@@ -96,8 +99,16 @@ class PerfConfig {
   final String? phoneFlavor;
   final String? phoneEntry;
 
-  /// What to do, in order, to reach the list the scroll test flings.
+  /// What to do, in order, before the first screen is scrolled (a login, say).
   final List<ScrollStep> scrollSteps;
+
+  /// The screens to scroll, each reached by its own steps from where the last one left off.
+  final List<ScrollScreen> scrollScreens;
+
+  /// [scrollScreens], or the screen the setup steps end on when none are listed.
+  List<ScrollScreen> get screens => scrollScreens.isEmpty
+      ? const <ScrollScreen>[ScrollScreen('Main list', <ScrollStep>[])]
+      : scrollScreens;
   final Map<String, num> budgets;
   final ImageWidget? imageWidget;
   final List<String> exclude;
@@ -180,6 +191,7 @@ class ScrollStep {
   const ScrollStep.tap(this.target) : kind = 'tap', value = '';
   const ScrollStep.type(this.target, this.value) : kind = 'type';
   ScrollStep.wait(num seconds) : kind = 'wait', target = '', value = '$seconds';
+  ScrollStep.back(int times) : kind = 'back', target = '', value = '$times';
 
   final String kind;
   final String target;
@@ -209,6 +221,7 @@ List<ScrollStep> _steps(Object? raw) {
     final Object? tap = item is YamlMap ? item['tap'] : null;
     final Object? type = item is YamlMap ? item['type'] : null;
     final Object? wait = item is YamlMap ? item['wait'] : null;
+    final Object? back = item is YamlMap ? item['back'] : null;
     if (item is YamlMap && item.length == 1 && tap != null) {
       steps.add(ScrollStep.tap('$tap'));
     } else if (item is YamlMap && item.length == 1 && type is YamlMap) {
@@ -217,11 +230,35 @@ List<ScrollStep> _steps(Object? raw) {
       }
     } else if (item is YamlMap && item.length == 1 && wait is num) {
       steps.add(ScrollStep.wait(wait));
+    } else if (item is YamlMap && item.length == 1 && back != null) {
+      steps.add(ScrollStep.back(back is int ? back : 1));
     } else {
       throw PerfConfigException(
-        'scroll.steps: "$item" should be {tap: <text>}, {type: {<field label>: <text>}} or {wait: <seconds>}',
+        'scroll steps: "$item" should be {tap: <text>}, {type: {<field label>: <text>}}, '
+        '{wait: <seconds>} or {back: <times>}',
       );
     }
   }
   return steps;
+}
+
+/// A screen to scroll: its name in the report and the steps that reach it.
+class ScrollScreen {
+  const ScrollScreen(this.name, this.steps);
+
+  final String name;
+  final List<ScrollStep> steps;
+}
+
+List<ScrollScreen> _screens(Object? raw) {
+  if (raw == null) return const <ScrollScreen>[];
+  if (raw is! YamlList)
+    throw PerfConfigException('scroll.screens must be a list');
+  return <ScrollScreen>[
+    for (final (int i, Object? s) in raw.indexed)
+      ScrollScreen(
+        s is YamlMap && s['name'] != null ? '${s['name']}' : 'Screen ${i + 1}',
+        _steps(s is YamlMap ? s['steps'] : null),
+      ),
+  ];
 }

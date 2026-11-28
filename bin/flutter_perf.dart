@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:flutter_perf/src/commands/budgets.dart';
+import 'package:flutter_perf/src/commands/clean_assets.dart';
 import 'package:flutter_perf/src/commands/compare.dart';
 import 'package:flutter_perf/src/commands/fix.dart';
 import 'package:flutter_perf/src/commands/init.dart';
@@ -19,10 +20,11 @@ Future<void> main(List<String> args) async {
         ..addCommand(_Report())
         ..addCommand(_Fix())
         ..addCommand(_Compare())
+        ..addCommand(_CleanAssets())
         ..addCommand(
           _Simple(
             'budgets',
-            'Set size and startup budgets in perf.yaml from the last report.',
+            'Set size, startup and memory budgets in perf.yaml from the last report.',
             (PerfConfig c) => runBudgets(c, _out),
           ),
         )
@@ -155,6 +157,11 @@ class _Report extends Command<int> {
         help: 'Run the fix benchmark on the phone.',
       )
       ..addFlag(
+        'breakdown',
+        defaultsTo: true,
+        help: 'Break the APK down by package (one extra build).',
+      )
+      ..addFlag(
         'fail-on-drop',
         negatable: false,
         help: 'Exit 1 when any score is below the baseline.',
@@ -181,6 +188,7 @@ class _Report extends Command<int> {
         apk: o.apk,
         ios: o.ios,
         benchmark: a.flag('benchmark'),
+        breakdown: a.flag('breakdown'),
         baseline: o.baseline,
         label: o.label,
         open: o.open,
@@ -292,4 +300,50 @@ class _Simple extends Command<int> {
 
   @override
   Future<int> run() async => action(PerfConfig.load(_root));
+}
+
+class _CleanAssets extends Command<int> {
+  _CleanAssets() {
+    argParser
+      ..addFlag(
+        'yes',
+        abbr: 'y',
+        negatable: false,
+        help: 'Delete the assets named in --only without asking.',
+      )
+      ..addMultiOption(
+        'only',
+        help:
+            'With --yes: the asset paths to delete (each must be in the unused list).',
+      )
+      ..addFlag(
+        'force',
+        negatable: false,
+        help: 'Allow uncommitted changes in pubspec.yaml or the assets.',
+      )
+      ..addFlag(
+        'tests',
+        defaultsTo: true,
+        help: 'Run flutter test as a check after deleting.',
+      );
+  }
+
+  @override
+  String get name => 'clean-assets';
+  @override
+  String get description =>
+      'List assets nothing refers to, delete the ones you say yes to, and undo it all if the app breaks.';
+
+  @override
+  Future<int> run() {
+    final ArgResults a =
+        argResults ?? (throw UsageException('no arguments', usage));
+    return runCleanAssets(
+      PerfConfig.load(_root),
+      yes: a.flag('yes'),
+      only: a.multiOption('only'),
+      force: a.flag('force'),
+      tests: a.flag('tests'),
+    );
+  }
 }

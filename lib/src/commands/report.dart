@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import 'package:flutter_perf/src/config.dart';
+import 'package:flutter_perf/src/measure/asset_scan.dart';
 import 'package:flutter_perf/src/measure/builds.dart';
 import 'package:flutter_perf/src/measure/code_scan.dart';
+import 'package:flutter_perf/src/measure/const_scan.dart';
 import 'package:flutter_perf/src/measure/device.dart';
 import 'package:flutter_perf/src/measure/shell.dart';
+import 'package:flutter_perf/src/measure/size_breakdown.dart';
 import 'package:flutter_perf/src/measure/timings.dart';
-import 'package:flutter_perf/src/report/benchmark.dart';
 import 'package:flutter_perf/src/report/format.dart';
 import 'package:flutter_perf/src/report/html.dart';
 import 'package:flutter_perf/src/report/scorecard.dart';
@@ -20,6 +22,7 @@ class ReportOptions {
     this.apk = true,
     this.ios = true,
     this.benchmark = true,
+    this.breakdown = true,
     this.baseline,
     this.label,
     this.history = true,
@@ -35,6 +38,9 @@ class ReportOptions {
   final bool ios;
   final bool benchmark;
 
+  /// Break the APK down by package (an extra build).
+  final bool breakdown;
+
   /// A report.json path, `last` for this machine's previous run, `none`, or null for perf_baseline.json.
   final String? baseline;
   final String? label;
@@ -45,10 +51,18 @@ class ReportOptions {
 }
 
 class ReportResult {
-  const ReportResult(this.card, this.scan, this.outDir);
+  const ReportResult(
+    this.card,
+    this.scan,
+    this.consts,
+    this.assets,
+    this.outDir,
+  );
 
   final Scorecard card;
   final CodeScan scan;
+  final ConstScan consts;
+  final AssetScan assets;
   final String outDir;
 }
 
@@ -67,6 +81,11 @@ Future<ReportResult> runReport(PerfConfig config, ReportOptions o) async {
   shell.step('scanning lib/ for lists and images');
   final CodeScan scan = CodeScan.run(config);
   metrics.addAll(scan.metrics);
+  shell.step('looking for widgets that could be const');
+  final ConstScan consts = await ConstScan.run(config, shell);
+  metrics['missing_const'] = consts.lines.length;
+  final AssetScan assets = AssetScan.run(config);
+  final List<ReportSection> sections = <ReportSection>[];
 
   Device? device;
   List<Map<String, String>> bench = <Map<String, String>>[];
@@ -93,17 +112,68 @@ Future<ReportResult> runReport(PerfConfig config, ReportOptions o) async {
     final Builds builds = Builds(config, shell);
     if (o.apk) {
       if (await builds.apkKb() case final int kb) metrics['apk_kb'] = kb;
+      if (o.breakdown) {
+        final List<SizePart> parts = await apkBreakdown(config, shell);
+        if (parts.isNotEmpty) {
+          sections.add(
+            ReportSection(
+              'Biggest parts of the Android APK',
+              const <String>['Part', 'Kind', 'Size'],
+              <List<String>>[
+                for (final SizePart p in parts.take(12))
+                  <String>[p.name, p.kind, fmt(p.bytes, 'bytes')],
+              ],
+              note:
+                  'arm64 release build, without obfuscation (analyze-size needs that), so a little bigger than the size above.',
+            ),
+          );
+        }
+      }
     }
     if (o.ios) {
       if (await builds.iosAppKb() case final int kb) metrics['ios_app_kb'] = kb;
     }
     if (device != null) {
-      final Timings timings = Timings(config, shell, device);
-      if (await timings.startupMs(o.startupRuns) case final int ms)
-        metrics['startup_ms'] = ms;
-      metrics.addAll(await timings.scroll());
-      if (o.benchmark) bench = benchmarkRows(await timings.benchmark());
+      final PhoneResult phone = await Timings(
+        config,
+        shell,
+        device,
+      ).run(startupRuns: o.startupRuns, benchmark: o.benchmark);
+      metrics.addAll(phone.metrics);
+      bench = phone.benchmark;
+      if (phone.screens.length > 1) {
+        sections.add(
+          ReportSection(
+            'Scroll by screen',
+            const <String>[
+              'Screen',
+              'p90 build',
+              'p90 raster',
+              'Janky frames',
+              'Memory after',
+            ],
+            phone.screens,
+            note: 'The scroll scores above use the worst screen.',
+          ),
+        );
+      }
     }
+  }
+
+  if (assets.unused.isNotEmpty) {
+    sections.add(
+      ReportSection(
+        'Assets nothing refers to',
+        const <String>['Asset', 'Size'],
+        <List<String>>[
+          for (final UnusedAsset a in assets.unused)
+            <String>['`${a.path}`', fmt(a.bytes, 'bytes')],
+        ],
+        note:
+            'Not found in Dart code, generated Assets names, pubspec.yaml or other config, or native files. '
+            '`flutter_perf clean-assets` asks before deleting each one and puts everything back if the app breaks.',
+      ),
+    );
   }
 
   shell.step('scoring');
@@ -115,8 +185,9 @@ Future<ReportResult> runReport(PerfConfig config, ReportOptions o) async {
   final Scorecard card = Scorecard.build(
     metrics: metrics,
     budgets: config.budgets,
-    findings: scan.lines,
+    findings: <String>[...scan.lines, ...consts.lines.take(20)],
     benchmark: bench,
+    sections: sections,
     baseline: baseline,
     label: o.label ?? '$host${device == null ? '' : ' + ${device.name}'}',
     commit:
@@ -133,9 +204,9 @@ Future<ReportResult> runReport(PerfConfig config, ReportOptions o) async {
 
   writeJson('$out/report.json', card.json);
   File('$out/report.md').writeAsStringSync(card.markdown);
-  File(
-    '$out/findings.txt',
-  ).writeAsStringSync(scan.lines.map((String l) => '$l\n').join());
+  File('$out/findings.txt').writeAsStringSync(
+    <String>[...scan.lines, ...consts.lines].map((String l) => '$l\n').join(),
+  );
   if (o.history) {
     final Directory h = Directory('${config.root}/$historyDir')
       ..createSync(recursive: true);
@@ -152,14 +223,15 @@ Future<ReportResult> runReport(PerfConfig config, ReportOptions o) async {
   stdout
     ..writeln()
     ..write(card.markdown);
-  if (scan.autoCount > 0) {
+  final int auto = scan.autoCount + consts.lines.length;
+  if (auto > 0) {
     stdout.writeln(
-      '\nflutter_perf: ${scan.autoCount} of these can be fixed automatically - run flutter_perf fix',
+      '\nflutter_perf: $auto of these can be fixed automatically - run flutter_perf fix',
     );
   }
   stdout.writeln('flutter_perf: report at ${o.out}/report.html');
   if (o.open && stdout.hasTerminal) await _open('$out/report.html');
-  return ReportResult(card, scan, out);
+  return ReportResult(card, scan, consts, assets, out);
 }
 
 String? _baselinePath(PerfConfig config, String? choice) {

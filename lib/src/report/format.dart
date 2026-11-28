@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// [v] in its unit: kb and bytes as MB/KB, ms as ms or s, pct as %.
+/// [v] in its unit: kb and bytes as MB/KB, mb as MB, ms as ms or s, pct as %.
 String fmt(num? v, String unit) {
   if (v == null) return '-';
   return switch (unit) {
@@ -15,6 +15,7 @@ String fmt(num? v, String unit) {
           ? '${(v / 1000).toStringAsFixed(2)} s'
           : '${v.toStringAsFixed(v < 1 ? 2 : 1)} ms',
     'pct' => '${v.toStringAsFixed(1)}%',
+    'mb' => '${v.toStringAsFixed(0)} MB',
     _ => v.round().toString(),
   };
 }

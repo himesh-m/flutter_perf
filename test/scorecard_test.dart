@@ -9,7 +9,43 @@ void main() {
     expect(score(0, 0), 100);
     expect(score(1, 0), 75);
     expect(score(5, 0), 0);
+    expect(score(10, 0, perItem: 2), 80, reason: 'missing const costs 2 each');
   });
+
+  test(
+    'missing const and memory are scored, and sections reach the markdown',
+    () {
+      final Scorecard card = Scorecard.build(
+        metrics: <String, num>{'missing_const': 10, 'memory_peak_mb': 230},
+        budgets: <String, num>{'missing_const': 0, 'memory_peak_mb': 200},
+        findings: <String>[],
+        benchmark: <Map<String, String>>[],
+        sections: const <ReportSection>[
+          ReportSection(
+            'Scroll by screen',
+            <String>['Screen', 'p90 build'],
+            <List<String>>[
+              <String>['Patients', '4.0 ms'],
+            ],
+          ),
+        ],
+        baseline: <String, Object?>{},
+        label: 'here',
+        commit: 'abc',
+        branch: 'main',
+      );
+      expect(card.json['scores'], <String, int>{
+        'memory_peak_mb': 85,
+        'missing_const': 80,
+      });
+      expect(
+        card.markdown,
+        contains('| Memory: peak while scrolling | - | 230 MB |'),
+      );
+      expect(card.markdown, contains('### Scroll by screen'));
+      expect(card.markdown, contains('| Patients | 4.0 ms |'));
+    },
+  );
 
   test('overall averages only the aspects both runs measured', () {
     final Scorecard card = Scorecard.build(

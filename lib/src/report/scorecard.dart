@@ -9,6 +9,7 @@ class Aspect {
     this.budgetKey,
     this.hint, {
     this.budgetUnitKb = false,
+    this.perItem = 25,
   });
 
   final String id;
@@ -19,6 +20,9 @@ class Aspect {
 
   /// Budget given in MB in perf.yaml, value measured in KB.
   final bool budgetUnitKb;
+
+  /// Points each item costs when the budget is 0.
+  final int perItem;
 
   num? budget(Map<String, num> budgets) {
     final num? b = budgets[budgetKey];
@@ -72,6 +76,13 @@ const List<Aspect> aspects = <Aspect>[
     'Profile the screen in DevTools and fix the red frames.',
   ),
   Aspect(
+    'memory_peak_mb',
+    'Memory: peak while scrolling',
+    'mb',
+    'memory_peak_mb',
+    'Size images to their drawn size, dispose controllers, and avoid keeping whole lists of models in memory.',
+  ),
+  Aspect(
     'eager_lists',
     'Code: lists that build every row',
     'count',
@@ -85,11 +96,20 @@ const List<Aspect> aspects = <Aspect>[
     'full_size_images',
     'Decode at the drawn size (cacheWidth / memCacheWidth / ResizeImage); flutter_perf fix adds it where it can.',
   ),
+  Aspect(
+    'missing_const',
+    'Code: widgets that could be const',
+    'count',
+    'missing_const',
+    'A const widget is built once and skipped on rebuilds; flutter_perf fix adds const everywhere it is allowed.',
+    perItem: 2,
+  ),
 ];
 
-/// 100 at or under budget, falling in a straight line to 0 at twice the budget; a zero budget costs 25 per item.
-int score(num value, num budget) {
-  if (budget <= 0) return (100 - 25 * value).clamp(0, 100).round();
+/// 100 at or under budget, falling in a straight line to 0 at twice the budget; a zero budget
+/// costs [perItem] points per item.
+int score(num value, num budget, {int perItem = 25}) {
+  if (budget <= 0) return (100 - perItem * value).clamp(0, 100).round();
   if (value <= budget) return 100;
   return (100 * (2 - value / budget)).clamp(0, 100).round();
 }
@@ -112,6 +132,7 @@ class Scorecard {
     required Map<String, num> budgets,
     required List<String> findings,
     required List<Map<String, String>> benchmark,
+    List<ReportSection> sections = const <ReportSection>[],
     required Map<String, Object?> baseline,
     required String label,
     required String commit,
@@ -121,7 +142,8 @@ class Scorecard {
     final Map<String, int> scores = <String, int>{
       for (final Aspect a in aspects)
         if (metrics[a.id] case final num v)
-          if (a.budget(budgets) case final num b) a.id: score(v, b),
+          if (a.budget(budgets) case final num b)
+            a.id: score(v, b, perItem: a.perItem),
     };
     final Map<String, int> baseScores = <String, int>{
       for (final MapEntry<String, Object?> e in asMap(
@@ -184,6 +206,9 @@ class Scorecard {
         'improve': improve,
         'missing': missing,
         'benchmark': benchmark,
+        'sections': <Map<String, Object?>>[
+          for (final ReportSection r in sections) r.json,
+        ],
       },
     };
     final List<String> drops = common
@@ -191,7 +216,17 @@ class Scorecard {
         .toList();
     return Scorecard._(
       json,
-      _markdown(json, rows, improve, missing, benchmark, now, before, baseline),
+      _markdown(
+        json,
+        rows,
+        improve,
+        missing,
+        benchmark,
+        sections,
+        now,
+        before,
+        baseline,
+      ),
       drops,
     );
   }
@@ -208,6 +243,7 @@ class Scorecard {
     List<String> improve,
     List<String> missing,
     List<Map<String, String>> bench,
+    List<ReportSection> sections,
     int? now,
     int? before,
     Map<String, Object?> baseline,
@@ -255,6 +291,35 @@ class Scorecard {
         );
       }
     }
+    for (final ReportSection r in sections) {
+      md
+        ..writeln()
+        ..writeln('### ${r.title}')
+        ..writeln()
+        ..writeln(r.note.isEmpty ? '' : '${r.note}\n')
+        ..writeln('| ${r.columns.join(' | ')} |')
+        ..writeln('|${r.columns.map((String _) => '---').join('|')}|');
+      for (final List<String> row in r.rows) {
+        md.writeln('| ${row.join(' | ')} |');
+      }
+    }
     return md.toString();
   }
+}
+
+/// An extra table in the report: per-screen scroll, the APK breakdown, unused assets.
+class ReportSection {
+  const ReportSection(this.title, this.columns, this.rows, {this.note = ''});
+
+  final String title;
+  final List<String> columns;
+  final List<List<String>> rows;
+  final String note;
+
+  Map<String, Object?> get json => <String, Object?>{
+    'title': title,
+    'note': note,
+    'columns': columns,
+    'rows': rows,
+  };
 }

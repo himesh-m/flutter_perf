@@ -84,6 +84,28 @@ String _page(
     b.write('</tbody></table></div></section>');
   }
 
+  for (final Map<String, Object?> sec in _list(view['sections'])) {
+    final List<Object?> cols = sec['columns'] is List<Object?>
+        ? sec['columns'] as List<Object?>
+        : <Object?>[];
+    final List<Object?> rows = sec['rows'] is List<Object?>
+        ? sec['rows'] as List<Object?>
+        : <Object?>[];
+    b.write(
+      '<section><h2>${_e(sec['title'])}</h2>'
+      '${'${sec['note'] ?? ''}'.isEmpty ? '' : '<p class="muted">${_md(sec['note'])}</p>'}'
+      '<div class="scroll"><table><thead><tr>'
+      '${cols.map((Object? c) => '<th>${_e(c)}</th>').join()}</tr></thead><tbody>',
+    );
+    for (final Object? row in rows) {
+      final List<Object?> cells = row is List<Object?> ? row : <Object?>[];
+      b.write(
+        '<tr>${cells.indexed.map(((int, Object?) c) => c.$1 == 0 ? '<td>${_md(c.$2)}</td>' : '<td class="n">${_e(c.$2)}</td>').join()}</tr>',
+      );
+    }
+    b.write('</tbody></table></div></section>');
+  }
+
   if (runs.isNotEmpty) {
     b.write(
       '<section><h2>History on this machine</h2>${_trend(runs)}'

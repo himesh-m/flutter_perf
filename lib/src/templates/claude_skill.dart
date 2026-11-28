@@ -36,8 +36,14 @@ aspect. Don't edit until the user agrees (they may drop items).
 
 ## 3. Automatic fixes
 
-`flutter_perf fix --yes --quick --no-open`. It rolls itself back if analyze or tests break; if
-it does, read the log it names, fix the cause by hand instead, and carry on.
+`flutter_perf fix --yes --quick --no-open`: list rewrites, image cache sizes and missing
+`const`. It rolls itself back if analyze or tests break; if it does, read the log it names, fix
+the cause by hand instead, and carry on.
+
+Unused assets ("Assets nothing refers to" in the report): never delete them yourself. Show the
+list and ask the user which to remove, then run
+`flutter_perf clean-assets --yes --only <path>,<path>` with exactly those. It checks the app and
+restores everything if anything breaks.
 
 ## 4. Fix the rest by hand
 
@@ -51,9 +57,10 @@ change minimal. Never edit generated files.
 | `eager_list`, `Column` with layout args or mixed children | `CustomScrollView` with `SliverList.builder` for the data part, `SliverToBoxAdapter` for the rest |
 | `full_size_image`, no width/height | Give it the size it's drawn at (from its parent), then `cacheWidth` ≈ 3× width |
 | `full_size_image`, `NetworkImage` provider | `ResizeImage(NetworkImage(url), width: <3× drawn width>)` |
-| App size over budget | `flutter build apk --analyze-size --target-platform android-arm64`; remove unused assets, fonts and packages; compress big images; `deferred as` for heavy screens. Ask before removing a package |
+| App size over budget | Start from the report's "Biggest parts of the Android APK"; compress big images, `deferred as` for heavy screens, drop packages nothing imports. Ask before removing a package or asset |
+| Memory over budget | Size images to the drawn size, dispose controllers and streams, don't keep whole model lists in widgets; compare the "Memory after" column per screen |
 | Startup over budget | Find awaits in `main()` and the first screen's `initState`; defer what the first frame doesn't need (`unawaited` with a reason, or after `addPostFrameCallback`); lazy DI registrations |
-| Scroll build time / jank | `const` constructors, smaller `BlocBuilder` scopes with `buildWhen`, no sorting/parsing in `build()`, `itemExtent`/`prototypeItem` on fixed-height lists |
+| Scroll build time / jank (worst screen in "Scroll by screen") | `const` constructors, smaller `BlocBuilder` scopes with `buildWhen`, no sorting/parsing in `build()`, `itemExtent`/`prototypeItem` on fixed-height lists |
 | Scroll raster time | Fewer `Opacity`/`ClipRRect`/shadows in rows, `RepaintBoundary` around animated parts, sized images |
 
 Anything you can't fix safely: leave it, and say why in the final summary.

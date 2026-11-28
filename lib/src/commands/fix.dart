@@ -4,6 +4,7 @@ import 'package:flutter_perf/src/commands/report.dart';
 import 'package:flutter_perf/src/config.dart';
 import 'package:flutter_perf/src/fix/fix.dart';
 import 'package:flutter_perf/src/fix/fixer.dart';
+import 'package:flutter_perf/src/measure/const_scan.dart';
 import 'package:flutter_perf/src/measure/shell.dart';
 import 'package:flutter_perf/src/report/format.dart';
 import 'package:flutter_perf/src/report/scorecard.dart';
@@ -27,6 +28,7 @@ Future<int> runFix(
       apk: measure.apk,
       ios: measure.ios,
       benchmark: false,
+      breakdown: false,
       baseline: measure.baseline,
       open: false,
       out: '${measure.out}-before',
@@ -47,7 +49,10 @@ Future<int> runFix(
   final Map<String, Object?> scores = asMap(before.card.json['scores']);
   final Map<String, Object?> metrics = asMap(before.card.json['metrics']);
   for (final Aspect a in aspects.where(
-    (Aspect a) => !a.id.startsWith('eager') && !a.id.startsWith('full'),
+    (Aspect a) =>
+        !a.id.startsWith('eager') &&
+        !a.id.startsWith('full') &&
+        a.id != 'missing_const',
   )) {
     if ((asNum(scores[a.id]) ?? 100) < 100) {
       stdout.writeln(
@@ -56,10 +61,25 @@ Future<int> runFix(
       );
     }
   }
-  final List<String> files = <String>[
+  final Map<String, int> consts = <String, int>{};
+  for (final String l in before.consts.lines) {
+    final String f = l.substring(0, l.indexOf(':'));
+    consts[f] = (consts[f] ?? 0) + 1;
+  }
+  consts.forEach(
+    (String f, int n) => stdout.writeln('AUTO    $f  add const in $n place(s)'),
+  );
+  if (before.assets.unused.isNotEmpty) {
+    stdout.writeln(
+      'MANUAL  ${before.assets.unused.length} asset(s) nothing refers to - '
+      'flutter_perf clean-assets asks before deleting each one',
+    );
+  }
+  final List<String> listFiles = <String>[
     for (final MapEntry<String, List<PerfItem>> e in items.entries)
       if (e.value.any((PerfItem i) => i.auto)) e.key,
   ];
+  final List<String> files = <String>{...listFiles, ...consts.keys}.toList();
   if (files.isEmpty) {
     stdout.writeln(
       items.isEmpty
@@ -86,7 +106,7 @@ Future<int> runFix(
       }
     }
   }
-  final int count = before.scan.autoCount;
+  final int count = before.scan.autoCount + before.consts.lines.length;
   if (!yes) {
     if (!stdin.hasTerminal) {
       stderr.writeln(
@@ -127,14 +147,31 @@ Future<int> runFix(
 
   stdout.writeln('\n== 3/5 Applying');
   final PerfFixer fixer = PerfFixer(config.imageWidget, config.typesRequired);
-  final Map<String, String> originals = <String, String>{};
-  for (final String f in files) {
-    final File file = File('${config.root}/$f');
-    originals[f] = file.readAsStringSync();
-    file.writeAsStringSync(fixer.apply(originals[f] ?? ''));
+  // Every Dart file under lib/, since dart fix may touch more than the plan lists.
+  final Map<String, String> originals = <String, String>{
+    for (final File f
+        in Directory('${config.root}/lib')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((File f) => f.path.endsWith('.dart')))
+      f.path.substring(config.root.length + 1): f.readAsStringSync(),
+  };
+  for (final String f in listFiles) {
+    File(
+      '${config.root}/$f',
+    ).writeAsStringSync(fixer.apply(originals[f] ?? ''));
     stdout.writeln('changed $f');
   }
-
+  if (consts.isNotEmpty) {
+    // After the list rewrites, so the new code gets const too.
+    if (await ConstScan.fix(config, shell)) {
+      stdout.writeln('added const in ${consts.length} file(s) with dart fix');
+    } else {
+      stdout.writeln(
+        'flutter_perf: dart fix could not add const - see ${shell.logPath('const-fix')}',
+      );
+    }
+  }
   stdout.writeln(
     '\n== 4/5 Checking the app still analyzes${checkTests ? ' and passes its tests' : ''}',
   );
@@ -149,10 +186,12 @@ Future<int> runFix(
     failed = 'tests failed (${shell.logPath('tests')})';
   }
   if (failed != null) {
-    originals.forEach(
-      (String f, String text) =>
-          File('${config.root}/$f').writeAsStringSync(text),
-    );
+    originals.forEach((String f, String text) {
+      final File file = File('${config.root}/$f');
+      if (!file.existsSync() || file.readAsStringSync() != text) {
+        file.writeAsStringSync(text);
+      }
+    });
     stderr.writeln('flutter_perf: $failed - every file is back as it was');
     return 1;
   }
@@ -170,6 +209,7 @@ Future<int> runFix(
       apk: measure.apk,
       ios: measure.ios,
       benchmark: false,
+      breakdown: false,
       baseline: '${before.outDir}/report.json',
       open: measure.open,
       out: measure.out,

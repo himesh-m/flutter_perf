@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_perf/src/config.dart';
-import 'package:flutter_perf/src/templates/scroll_test.dart';
+import 'package:flutter_perf/src/templates/phone_test.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -88,10 +88,15 @@ scroll:
   });
 
   test('the scroll test gets the steps as safe Dart strings', () {
-    final String code = scrollTestFor('package:shop/main.dart', <ScrollStep>[
-      const ScrollStep.type('Email', r"o'neil$x\y"),
-      const ScrollStep.tap('Login'),
-    ]);
+    final String code = phoneTestFor(
+      'package:shop/main.dart',
+      <ScrollStep>[
+        const ScrollStep.type('Email', r"o'neil$x\y"),
+        const ScrollStep.tap('Login'),
+      ],
+      const <ScrollScreen>[ScrollScreen('Main list', <ScrollStep>[])],
+      benchmark: false,
+    );
     expect(code, contains("import 'package:shop/main.dart' as app;"));
     expect(
       code,
@@ -99,7 +104,50 @@ scroll:
         r"<String>['type', 'Email', 'o\'neil\$x\\y'], <String>['tap', 'Login', '']",
       ),
     );
-    expect(code, isNot(contains('__STEPS__')));
+    expect(code, contains("const bool _benchmark = false;"));
+    expect(code, isNot(contains('__')));
+  });
+
+  test('scroll.screens are scrolled in order, each after its own steps', () {
+    File('${dir.path}/perf.yaml').writeAsStringSync('''
+scroll:
+  steps:
+    - tap: Login
+  screens:
+    - name: Patients
+    - name: Chat
+      steps:
+        - back: 1
+        - tap: Chat
+''');
+    final PerfConfig c = PerfConfig.load(dir.path);
+    expect(c.scrollSteps, <ScrollStep>[const ScrollStep.tap('Login')]);
+    expect(c.screens.map((ScrollScreen s) => s.name), <String>[
+      'Patients',
+      'Chat',
+    ]);
+    expect(c.screens.last.steps, <ScrollStep>[
+      ScrollStep.back(1),
+      const ScrollStep.tap('Chat'),
+    ]);
+    final String code = phoneTestFor(
+      'package:shop/main.dart',
+      c.scrollSteps,
+      c.screens,
+      benchmark: true,
+    );
+    expect(code, contains("<String>['Patients', 'Chat']"));
+    expect(
+      code,
+      contains(
+        "<List<String>>[<String>['back', '', '1'], <String>['tap', 'Chat', '']]",
+      ),
+    );
+    expect(code, contains('const bool _benchmark = true;'));
+  });
+
+  test('without scroll.screens there is one screen: where the steps end', () {
+    expect(PerfConfig.load(dir.path).screens.single.name, 'Main list');
   });
 
   test('a folder without pubspec.yaml is refused', () {
