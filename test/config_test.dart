@@ -105,6 +105,11 @@ scroll:
       ),
     );
     expect(code, contains("const bool _benchmark = false;"));
+    expect(
+      code,
+      contains('const bool _trace = true;'),
+      reason: 'widget tracking is on by default',
+    );
     expect(code, isNot(contains('__')));
   });
 

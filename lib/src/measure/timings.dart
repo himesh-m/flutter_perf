@@ -5,38 +5,52 @@ import 'package:flutter_perf/src/measure/device.dart';
 import 'package:flutter_perf/src/measure/shell.dart';
 import 'package:flutter_perf/src/report/benchmark.dart';
 import 'package:flutter_perf/src/report/format.dart';
+import 'package:flutter_perf/src/report/scorecard.dart';
 import 'package:flutter_perf/src/templates/phone_test.dart';
 
 /// What a phone run measured.
 class PhoneResult {
-  PhoneResult(this.metrics, this.screens, this.benchmark);
+  PhoneResult(this.metrics, this.screens, this.benchmark, this.sections);
 
   final Map<String, num> metrics;
 
-  /// One row per scrolled screen: name, p90 build, p90 raster, janky frames, memory.
+  /// One row per scrolled screen: name, p90 build, p90 raster, worst frame, janky, GCs, memory.
   final List<List<String>> screens;
   final List<Map<String, String>> benchmark;
+
+  /// Startup split and the most expensive widgets per screen, like DevTools shows them.
+  final List<ReportSection> sections;
 }
 
 /// Profile-mode timings on a real phone. The app is built once for startup and launched from
 /// that build each time; scroll, memory and the benchmark share one test build. Both use the
 /// same flavor, so the phone gets one app, not one per step.
 class Timings {
-  Timings(this.config, this.shell, this.device);
+  Timings(this.config, this.shell, this.device, {required this.out});
 
   final PerfConfig config;
   final Shell shell;
   final Device device;
 
+  /// The report folder; timelines go in its traces/ folder.
+  final String out;
+  final List<ReportSection> _sections = <ReportSection>[];
+
   Future<PhoneResult> run({
     required int startupRuns,
     required bool benchmark,
+    bool trace = true,
   }) async {
     final Map<String, num> metrics = <String, num>{};
     if (await startupMs(startupRuns) case final int ms)
       metrics['startup_ms'] = ms;
     if (!_hasIntegrationTest) {
-      return PhoneResult(metrics, <List<String>>[], <Map<String, String>>[]);
+      return PhoneResult(
+        metrics,
+        <List<String>>[],
+        <Map<String, String>>[],
+        _sections,
+      );
     }
     shell.step(
       'profiling ${config.screens.length} screen(s)${benchmark ? ' and the fix benchmark' : ''} on ${device.name}',
@@ -48,6 +62,7 @@ class Timings {
         config.screens,
         benchmark: benchmark,
         asyncMain: _asyncMain,
+        trace: trace,
       ),
     );
     for (final Object? f
@@ -60,10 +75,12 @@ class Timings {
       );
     }
     final List<List<String>> screens = _screens(data, metrics);
+    if (trace) _traces(data);
     return PhoneResult(
       metrics,
       screens,
       benchmark ? benchmarkRows(data) : <Map<String, String>>[],
+      _sections,
     );
   }
 
@@ -76,6 +93,7 @@ class Timings {
     );
     final File info = File('${config.root}/build/start_up_info.json');
     final List<int> times = <int>[];
+    final List<Map<String, Object?>> starts = <Map<String, Object?>>[];
     for (int i = 1; i <= runs; i++) {
       if (info.existsSync()) info.deleteSync();
       await shell.run('flutter', <String>[
@@ -101,10 +119,148 @@ class Timings {
         return null;
       }
       times.add(micros ~/ 1000);
+      starts.add(readJson(info.path));
+      if (i == 1) _saveStartupTrace();
     }
+    starts.sort(
+      (Map<String, Object?> a, Map<String, Object?> b) =>
+          (asNum(a['timeToFirstFrameRasterizedMicros']) ?? 0).compareTo(
+            asNum(b['timeToFirstFrameRasterizedMicros']) ?? 0,
+          ),
+    );
+    _startupSplit(starts[starts.length ~/ 2]);
     times.sort();
     return times[times.length ~/ 2];
   }
+
+  /// DevTools' app-start view: how the median cold start splits between engine and app.
+  void _startupSplit(Map<String, Object?> run) {
+    final num? engine = asNum(run['timeToFrameworkInitMicros']);
+    final num? app = asNum(run['timeAfterFrameworkInitMicros']);
+    final num? first = asNum(run['timeToFirstFrameMicros']);
+    final num? drawn = asNum(run['timeToFirstFrameRasterizedMicros']);
+    if (engine == null || app == null || first == null || drawn == null) return;
+    final num total = drawn;
+    String pct(num v) => total == 0 ? '-' : '${(v / total * 100).round()}%';
+    _sections.add(
+      ReportSection(
+        'Where startup time goes',
+        const <String>['Phase', 'Time', 'Share'],
+        <List<String>>[
+          <String>[
+            'Engine start → Flutter ready (native, engine, Dart VM)',
+            fmt(engine / 1000, 'ms'),
+            pct(engine),
+          ],
+          <String>[
+            'Flutter ready → first frame built (your `main()` and first screen)',
+            fmt(app / 1000, 'ms'),
+            pct(app),
+          ],
+          <String>[
+            'First frame built → on screen (raster)',
+            fmt((drawn - first) / 1000, 'ms'),
+            pct(drawn - first),
+          ],
+        ],
+        note:
+            'Median of the cold starts. The startup timeline is in `traces/startup.json`; open it in https://ui.perfetto.dev.',
+      ),
+    );
+  }
+
+  void _saveStartupTrace() {
+    final File t = File('${config.root}/build/start_up_timeline.json');
+    if (!t.existsSync()) return;
+    Directory('$out/traces').createSync(recursive: true);
+    t.copySync('$out/traces/startup.json');
+  }
+
+  /// Writes each screen's timeline to traces/ and turns its costs into a table.
+  void _traces(Map<String, Object?> data) {
+    final List<Object?> names = data['screens'] is List<Object?>
+        ? data['screens'] as List<Object?>
+        : <Object?>[];
+    final Map<String, String> yours = _appClasses();
+    for (int i = 0; i < names.length; i++) {
+      if (data['trace_${i}_error'] case final Object error) {
+        stdout.writeln(
+          'flutter_perf: no widget timings for "${names[i]}" - $error',
+        );
+        continue;
+      }
+      final String file = 'traces/scroll-${i + 1}-${_slug('${names[i]}')}.json';
+      if (data['trace_$i'] case final Map<String, Object?> trace) {
+        Directory('$out/traces').createSync(recursive: true);
+        writeJson('$out/$file', trace);
+      }
+      final List<Object?> costs = data['costs_$i'] is List<Object?>
+          ? data['costs_$i'] as List<Object?>
+          : <Object?>[];
+      if (costs.isEmpty) continue;
+      _sections.add(
+        ReportSection(
+          'Where scroll time goes: ${names[i]}',
+          const <String>[
+            'Widget / render object',
+            'Work',
+            'Yours',
+            'Times',
+            'Self time',
+          ],
+          <List<String>>[
+            for (final Object? c in costs.take(12))
+              if (c is List<Object?> && c.length == 4)
+                <String>[
+                  '`${c[0]}`',
+                  '${c[1]}',
+                  yours['${c[0]}'] ?? '',
+                  '${c[2]}',
+                  fmt((asNum(c[3]) ?? 0) / 1000, 'ms'),
+                ],
+          ],
+          note:
+              'From a second scroll with DevTools-style build, layout and paint tracking (it slows the app, so '
+              'scores come from the first). "Yours" names the file in lib/. Full timeline: `$file`, '
+              'open in https://ui.perfetto.dev.',
+        ),
+      );
+    }
+  }
+
+  /// Widget and render object classes declared in lib/, with their files.
+  Map<String, String> _appClasses() {
+    final Map<String, String> found = <String, String>{};
+    final Directory lib = Directory('${config.root}/lib');
+    if (!lib.existsSync()) return found;
+    final RegExp cls = RegExp(
+      r'^class\s+(\w+)\b[^{]*\bextends\s+(\w+)',
+      multiLine: true,
+    );
+    for (final File f
+        in lib
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((File f) => f.path.endsWith('.dart'))) {
+      final String rel = f.path.substring(config.root.length + 1);
+      if (config.excluded(rel)) continue;
+      for (final RegExpMatch m in cls.allMatches(f.readAsStringSync())) {
+        final String parent = m.group(2) ?? '';
+        if (parent.contains('Widget') ||
+            parent.startsWith('Render') ||
+            parent.contains('Scroll') ||
+            parent.contains('Builder')) {
+          found[m.group(1) ?? ''] = '`$rel`';
+        }
+      }
+    }
+    return found;
+  }
+
+  String _slug(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-|-$'), '');
 
   /// Path to a signed profile build of the app, or null to let flutter run build it.
   Future<String?> _profileBuild() async {
@@ -180,11 +336,17 @@ class Timings {
       _worst(metrics, 'scroll_p90_build_ms', build);
       _worst(metrics, 'scroll_p90_raster_ms', raster);
       _worst(metrics, 'jank_pct', jank);
+      final num worst = <num>[
+        asNum(s['worst_frame_build_time_millis']) ?? 0,
+        asNum(s['worst_frame_rasterizer_time_millis']) ?? 0,
+      ].reduce((num a, num b) => a > b ? a : b);
       rows.add(<String>[
         names[i],
         fmt(build, 'ms'),
         fmt(raster, 'ms'),
+        fmt(worst, 'ms'),
         fmt(jank, 'pct'),
+        '${asNum(s['new_gen_gc_count']) ?? 0} / ${asNum(s['old_gen_gc_count']) ?? 0}',
         fmt(rss == null ? null : rss / 1048576, 'mb'),
       ]);
     }
@@ -271,7 +433,9 @@ class Timings {
     }
   }
 
-  /// Flavor and entry for the startup build.
+  /// Flavor and entry for the startup build, and for `flutter_perf devtools`.
+  List<String> get appArgs => _appArgs;
+
   List<String> get _appArgs => <String>[
     ..._flavorArgs,
     '-t',

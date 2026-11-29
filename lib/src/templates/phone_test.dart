@@ -8,6 +8,7 @@ String phoneTestFor(
   List<ScrollScreen> screens, {
   required bool benchmark,
   bool asyncMain = false,
+  bool trace = true,
 }) => phoneTest
     .replaceAll(
       '__CALL_MAIN__',
@@ -25,7 +26,8 @@ String phoneTestFor(
           .map((ScrollScreen s) => '<List<String>>[${_steps(s.steps)}]')
           .join(', '),
     )
-    .replaceAll('__BENCHMARK__', '$benchmark');
+    .replaceAll('__BENCHMARK__', '$benchmark')
+    .replaceAll('__TRACE__', '$trace');
 
 String _steps(List<ScrollStep> steps) => steps
     .map(
@@ -45,7 +47,7 @@ String dartString(String s) {
 }
 
 // Written into the app for a phone run and deleted after; see Timings.
-// __ENTRY__, __SETUP__, __SCREENS__, __SCREEN_STEPS__ and __BENCHMARK__ come from perf.yaml.
+// __ENTRY__, __SETUP__, __SCREENS__, __SCREEN_STEPS__, __BENCHMARK__ and __TRACE__ are filled in.
 const String phoneTest = r'''
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -53,8 +55,12 @@ import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+// It comes with integration_test, so the app doesn't need to list it.
+// ignore: depend_on_referenced_packages
+import 'package:vm_service/vm_service.dart' as vm;
 
 import '__ENTRY__' as app;
 
@@ -63,6 +69,7 @@ import '__ENTRY__' as app;
 const List<String> _screens = <String>[__SCREENS__];
 const List<List<List<String>>> _screenSteps = <List<List<String>>>[__SCREEN_STEPS__];
 const bool _benchmark = __BENCHMARK__;
+const bool _trace = __TRACE__;
 const int _rows = 1000;
 
 void main() {
@@ -107,10 +114,36 @@ void main() {
           await _settle(tester);
         }
       }, reportKey: 'scroll_$s');
-      report('screen_${s}_rss_bytes', ProcessInfo.currentRss);
+      final int rss = ProcessInfo.currentRss;
+      report('screen_${s}_rss_bytes', rss);
+      // Tracing below costs memory too, so the peak is taken before the first trace.
+      if (s == 0) report('memory_peak_bytes', ProcessInfo.maxRss);
+      if (rss > ((binding.reportData?['memory_peak_bytes'] as int?) ?? 0)) {
+        report('memory_peak_bytes', rss);
+      }
+      if (_trace) {
+        // DevTools' "Track widget builds", on a second scroll so it can't slow the one scored above.
+        debugProfileBuildsEnabled = true;
+        debugProfileLayoutsEnabled = true;
+        debugProfilePaintsEnabled = true;
+        try {
+          final vm.Timeline timeline = await binding.traceTimeline(() async {
+            for (final double dy in <double>[-500, -500, 500, 500]) {
+              await tester.fling(list, Offset(0, dy), 2500);
+              await _settle(tester);
+            }
+          }, streams: <String>['Dart', 'Embedder', 'GC']);
+          report('costs_$s', _costs(timeline));
+          report('trace_$s', timeline.toJson());
+        } on Object catch (e) {
+          report('trace_${s}_error', '$e');
+        } finally {
+          debugProfileBuildsEnabled = false;
+          debugProfileLayoutsEnabled = false;
+          debugProfilePaintsEnabled = false;
+        }
+      }
     }
-    // Peak before the benchmark, which decodes a huge photo on purpose.
-    report('memory_peak_bytes', ProcessInfo.maxRss);
   });
 
   final Map<String, Object?> results = <String, Object?>{};
@@ -200,6 +233,51 @@ void main() {
     };
   });
   }
+}
+
+const Set<String> _phases = <String>{'BUILD', 'LAYOUT', 'PAINT'};
+
+// Self time and count per widget or render object, like DevTools' build/layout/paint tracking:
+// [name, kind, count, self microseconds], biggest first.
+List<List<Object>> _costs(vm.Timeline timeline) {
+  final Map<int, List<List<Object>>> stacks = <int, List<List<Object>>>{};
+  final Map<String, List<num>> totals = <String, List<num>>{};
+  final List<Map<String, Object?>> events = <Map<String, Object?>>[
+    for (final vm.TimelineEvent e in timeline.traceEvents ?? <vm.TimelineEvent>[])
+      if (e.json case final Map<String, Object?> j) j,
+  ]..sort((Map<String, Object?> a, Map<String, Object?> b) =>
+      ((a['ts'] as num?) ?? 0).compareTo((b['ts'] as num?) ?? 0));
+  for (final Map<String, Object?> e in events) {
+    final String name = '${e['name']}';
+    final int tid = (e['tid'] as num?)?.toInt() ?? 0;
+    final num ts = (e['ts'] as num?) ?? 0;
+    final List<List<Object>> stack = stacks.putIfAbsent(tid, () => <List<Object>>[]);
+    if (e['ph'] == 'B') {
+      // [name, start, child time, phase]
+      final String phase = _phases.contains(name)
+          ? name
+          : (stack.isEmpty ? '' : stack.last[3] as String);
+      stack.add(<Object>[name, ts, 0, phase]);
+    } else if (e['ph'] == 'E' && stack.isNotEmpty) {
+      final List<Object> open = stack.removeLast();
+      final num dur = ts - (open[1] as num);
+      if (stack.isNotEmpty) stack.last[2] = (stack.last[2] as num) + dur;
+      final String phase = open[3] as String;
+      final String n = open[0] as String;
+      if (phase.isEmpty || _phases.contains(n) || n.contains(' ')) continue;
+      final String kind = !n.startsWith('Render')
+          ? 'build'
+          : (phase == 'PAINT' ? 'paint' : 'layout');
+      final List<num> t = totals.putIfAbsent('$kind|$n', () => <num>[0, 0]);
+      t[0] += 1;
+      t[1] += dur - (open[2] as num);
+    }
+  }
+  final List<List<Object>> rows = <List<Object>>[
+    for (final MapEntry<String, List<num>> t in totals.entries)
+      <Object>[t.key.split('|')[1], t.key.split('|')[0], t.value[0], t.value[1]],
+  ]..sort((List<Object> a, List<Object> b) => (b[3] as num).compareTo(a[3] as num));
+  return rows.take(25).toList();
 }
 
 Finder? _biggestList(WidgetTester tester) {

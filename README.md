@@ -41,13 +41,14 @@ Then, any time:
 | `flutter_perf report` | Code scan, Android APK and iOS app size with a breakdown by package, plus startup, scroll, memory and the fix benchmark on a plugged-in phone | ~10 min with a phone |
 | `flutter_perf report --quick` | Code scan only | under a minute |
 | `flutter_perf fix` | Plans fixes, applies the automatic ones after you say yes, checks analyze and tests, shows before → after | ~1 min |
+| `flutter_perf devtools` | Runs the app in profile mode on the phone with the report's flavor; press `v` for DevTools | until you quit |
 | `flutter_perf clean-assets` | Lists assets nothing refers to and deletes only the ones you say yes to, one by one | ~1 min |
 | `flutter_perf compare main` | Measures `main` and your branch the same way, then shows before → after | 2× a run |
 | `git push` | Runs `report --quick` and stops the push if a score dropped | seconds |
 
 Every run writes `build/flutter_perf/report.html`, `report.md` and `report.json`, and saves a copy in `.flutter_perf/history/` for the trend chart.
 
-Common options: `--device <id>`, `--no-phone`, `--no-apk`, `--no-ios`, `--no-breakdown`, `--baseline last|none|<file>`, `--no-open`. `flutter_perf <command> --help` lists them all.
+Common options: `--device <id>`, `--no-phone`, `--no-apk`, `--no-ios`, `--no-breakdown`, `--no-trace`, `--baseline last|none|<file>`, `--no-open`. `flutter_perf <command> --help` lists them all.
 
 ## With Claude Code: `/perf`
 
@@ -76,13 +77,29 @@ Claude measures, shows a plan and waits for your yes. It then runs `flutter_perf
 
 The report also shows:
 - **Biggest parts of the Android APK**: Dart code per package, native libraries, assets per package (one extra `--analyze-size` build; skip it with `--no-breakdown`).
-- **Scroll by screen**, when `scroll.screens` lists more than one.
+- **Scroll by screen**: p90 build/raster, worst frame, janky frames, garbage collections and memory per screen.
+- **Where startup time goes**: engine start → Flutter ready → your `main()` and first screen → on screen.
+- **Where scroll time goes**, per screen: the widgets and render objects with the most build, layout and paint time, which ones are yours (with the file), and how often each ran.
 - **Assets nothing refers to**, for `clean-assets`.
 - **What the fixes are worth** on a phone run: a 1,000-row list and a 4000×3000 photo measured without and with each fix.
 
 **Scoring:** 100 at or under budget, falling in a straight line to 0 at twice the budget (10% over = 90). Code findings have a budget of 0 and cost 25 each (missing `const`: 2 each). The overall score averages the aspects both runs measured.
 
 **Flavors:** sizes use `app.flavor` (what users download); phone runs use `app.phone_flavor` (a build the test phone can install). `init` picks a `prod…` and a `dev…` flavor. Nothing to pass on the command line.
+
+## DevTools data, without opening DevTools
+
+DevTools shows data the Flutter engine records; the report reads the same data on the command line:
+
+| DevTools view | In the report |
+|---|---|
+| Performance: frame chart | Scroll p90 build/raster, worst frame, janky frames (`watchPerformance` frame timings) |
+| Performance: Track widget builds / layouts / paints | "Where scroll time goes": a second scroll per screen with `debugProfileBuildsEnabled`, `debugProfileLayoutsEnabled` and `debugProfilePaintsEnabled` on. Tracking slows the app, so scores come from the first, untracked scroll |
+| Timeline | `build/flutter_perf/traces/*.json` (startup and each screen); open them in [Perfetto](https://ui.perfetto.dev) |
+| App start | "Where startup time goes" (`--trace-startup`) |
+| Memory | Peak memory and GC counts while scrolling |
+
+To dig into one screen by hand, run `flutter_perf devtools` and press `v`.
 
 ## The phone
 

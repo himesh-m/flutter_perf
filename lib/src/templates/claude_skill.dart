@@ -59,8 +59,8 @@ change minimal. Never edit generated files.
 | `full_size_image`, `NetworkImage` provider | `ResizeImage(NetworkImage(url), width: <3× drawn width>)` |
 | App size over budget | Start from the report's "Biggest parts of the Android APK"; compress big images, `deferred as` for heavy screens, drop packages nothing imports. Ask before removing a package or asset |
 | Memory over budget | Size images to the drawn size, dispose controllers and streams, don't keep whole model lists in widgets; compare the "Memory after" column per screen |
-| Startup over budget | Find awaits in `main()` and the first screen's `initState`; defer what the first frame doesn't need (`unawaited` with a reason, or after `addPostFrameCallback`); lazy DI registrations |
-| Scroll build time / jank (worst screen in "Scroll by screen") | `const` constructors, smaller `BlocBuilder` scopes with `buildWhen`, no sorting/parsing in `build()`, `itemExtent`/`prototypeItem` on fixed-height lists |
+| Startup over budget | Read "Where startup time goes": a big engine share means native setup or plugins; a big `main()` share means app code. Find awaits in `main()` and the first screen's `initState`; defer what the first frame doesn't need (`unawaited` with a reason, or after `addPostFrameCallback`); lazy DI registrations |
+| Scroll build time / jank | Start from "Where scroll time goes" for the worst screen in "Scroll by screen": fix the top widgets marked as yours first: `const` constructors, smaller `BlocBuilder` scopes with `buildWhen`, no sorting/parsing in `build()`, `itemExtent`/`prototypeItem` on fixed-height lists |
 | Scroll raster time | Fewer `Opacity`/`ClipRRect`/shadows in rows, `RepaintBoundary` around animated parts, sized images |
 
 Anything you can't fix safely: leave it, and say why in the final summary.

@@ -5,6 +5,7 @@ import 'package:args/command_runner.dart';
 import 'package:flutter_perf/src/commands/budgets.dart';
 import 'package:flutter_perf/src/commands/clean_assets.dart';
 import 'package:flutter_perf/src/commands/compare.dart';
+import 'package:flutter_perf/src/commands/devtools.dart';
 import 'package:flutter_perf/src/commands/fix.dart';
 import 'package:flutter_perf/src/commands/init.dart';
 import 'package:flutter_perf/src/commands/report.dart';
@@ -21,6 +22,7 @@ Future<void> main(List<String> args) async {
         ..addCommand(_Fix())
         ..addCommand(_Compare())
         ..addCommand(_CleanAssets())
+        ..addCommand(_Devtools())
         ..addCommand(
           _Simple(
             'budgets',
@@ -162,6 +164,12 @@ class _Report extends Command<int> {
         help: 'Break the APK down by package (one extra build).',
       )
       ..addFlag(
+        'trace',
+        defaultsTo: true,
+        help:
+            'A second, tracked scroll per screen: widget costs and timelines (about 30 s each).',
+      )
+      ..addFlag(
         'fail-on-drop',
         negatable: false,
         help: 'Exit 1 when any score is below the baseline.',
@@ -189,6 +197,7 @@ class _Report extends Command<int> {
         ios: o.ios,
         benchmark: a.flag('benchmark'),
         breakdown: a.flag('breakdown'),
+        trace: a.flag('trace'),
         baseline: o.baseline,
         label: o.label,
         open: o.open,
@@ -346,4 +355,25 @@ class _CleanAssets extends Command<int> {
       tests: a.flag('tests'),
     );
   }
+}
+
+class _Devtools extends Command<int> {
+  _Devtools() {
+    argParser.addOption(
+      'device',
+      help: 'Device id to use instead of the first plugged-in phone.',
+    );
+  }
+
+  @override
+  String get name => 'devtools';
+  @override
+  String get description =>
+      'Run the app in profile mode on the phone, with the report\'s flavor, ready for DevTools.';
+
+  @override
+  Future<int> run() => runDevtools(
+    PerfConfig.load(_root),
+    deviceId: argResults?.option('device'),
+  );
 }

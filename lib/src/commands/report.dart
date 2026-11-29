@@ -23,6 +23,7 @@ class ReportOptions {
     this.ios = true,
     this.benchmark = true,
     this.breakdown = true,
+    this.trace = true,
     this.baseline,
     this.label,
     this.history = true,
@@ -40,6 +41,9 @@ class ReportOptions {
 
   /// Break the APK down by package (an extra build).
   final bool breakdown;
+
+  /// A second, tracked scroll per screen for widget costs and timelines.
+  final bool trace;
 
   /// A report.json path, `last` for this machine's previous run, `none`, or null for perf_baseline.json.
   final String? baseline;
@@ -138,10 +142,11 @@ Future<ReportResult> runReport(PerfConfig config, ReportOptions o) async {
         config,
         shell,
         device,
-      ).run(startupRuns: o.startupRuns, benchmark: o.benchmark);
+        out: out,
+      ).run(startupRuns: o.startupRuns, benchmark: o.benchmark, trace: o.trace);
       metrics.addAll(phone.metrics);
       bench = phone.benchmark;
-      if (phone.screens.length > 1) {
+      if (phone.screens.isNotEmpty) {
         sections.add(
           ReportSection(
             'Scroll by screen',
@@ -149,14 +154,19 @@ Future<ReportResult> runReport(PerfConfig config, ReportOptions o) async {
               'Screen',
               'p90 build',
               'p90 raster',
+              'Worst frame',
               'Janky frames',
+              'GCs (new / old)',
               'Memory after',
             ],
             phone.screens,
-            note: 'The scroll scores above use the worst screen.',
+            note: phone.screens.length > 1
+                ? 'The scroll scores above use the worst screen. Many old-generation GCs while scrolling mean objects are being kept around.'
+                : 'Many old-generation GCs while scrolling mean objects are being kept around.',
           ),
         );
       }
+      sections.addAll(phone.sections);
     }
   }
 
