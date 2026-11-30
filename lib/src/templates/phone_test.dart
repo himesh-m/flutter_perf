@@ -11,6 +11,7 @@ String phoneTestFor(
   bool trace = true,
   String package = 'app',
   List<ScrollScreen> leaks = const <ScrollScreen>[],
+  String libDir = '',
 }) => phoneTest
     .replaceAll(
       '__CALL_MAIN__',
@@ -44,7 +45,8 @@ String phoneTestFor(
           .map((ScrollScreen s) => '<List<String>>[${_steps(s.steps)}]')
           .join(', '),
     )
-    .replaceAll('__PACKAGE__', package);
+    .replaceAll('__PACKAGE__', package)
+    .replaceAll('__LIB_DIR__', dartString(libDir));
 
 // main() → first list is only a fair number when nothing has to be typed or tapped first.
 bool _onlyWaits(List<ScrollStep> steps) =>
@@ -100,6 +102,8 @@ const List<String> _leaks = <String>[__LEAKS__];
 const List<List<List<String>>> _leakSteps = <List<List<String>>>[__LEAK_STEPS__];
 const int _cycles = 5;
 const String _package = '__PACKAGE__';
+// Profile builds name the app's files by their path on the Mac, not package:.
+const String _libDir = __LIB_DIR__;
 const int _rows = 1000;
 
 void main() {
@@ -386,6 +390,10 @@ Future<Map<String, Object>> _leakCheck(
   }
 }
 
+String _appUrl(String url) => _libDir.isNotEmpty && url.startsWith(_libDir)
+    ? 'package:$_package/${url.substring(_libDir.length)}'
+    : url;
+
 bool _mine(String? url) =>
     url != null && (url.startsWith('package:$_package/') || url.contains('/$_package/lib/'));
 
@@ -422,10 +430,12 @@ class _Vm {
       final int period = s.samplePeriod ?? 0;
       final List<List<Object>> rows = <List<Object>>[
         for (final vm.ProfileFunction f in s.functions ?? <vm.ProfileFunction>[])
-          if ((f.exclusiveTicks ?? 0) > 0 || (f.inclusiveTicks ?? 0) > 0)
+          // Engine and VM frames have no script; DevTools hides them by default too.
+          if ((f.resolvedUrl ?? '').isNotEmpty &&
+              ((f.exclusiveTicks ?? 0) > 0 || (f.inclusiveTicks ?? 0) > 0))
             <Object>[
               _name(f.function as Object?),
-              f.resolvedUrl ?? '',
+              _appUrl(f.resolvedUrl ?? ''),
               (f.exclusiveTicks ?? 0) * period,
               (f.inclusiveTicks ?? 0) * period,
             ],

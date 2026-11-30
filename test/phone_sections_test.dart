@@ -159,6 +159,22 @@ void main() {
     },
   );
 
+  test('an idle screen that drew nothing still gets a row', () {
+    final List<ReportSection> all = PhoneSections(
+      <String, Object?>{
+        'screens': <Object?>['Patients'],
+        'idle_0': <String, Object?>{'frames': 0, 'widgets': <Object?>[]},
+      },
+      'shop',
+      <String, String>{},
+    ).build(<String, num>{});
+    expect(section(all, 'Rebuilds')?.rows.single, <String>[
+      'Patients',
+      '0',
+      'none - nothing redrew',
+    ]);
+  });
+
   test('first screen time becomes a metric', () {
     final Map<String, num> metrics = <String, num>{};
     PhoneSections(
@@ -215,6 +231,7 @@ leaks:
         const <ScrollScreen>[ScrollScreen('Home', <ScrollStep>[])],
         benchmark: false,
         package: 'shop',
+        libDir: 'file:///Users/me/shop-app/lib/',
         leaks: <ScrollScreen>[
           ScrollScreen('Settings', <ScrollStep>[
             ScrollStep.tap('Settings'),
@@ -224,6 +241,10 @@ leaks:
       );
       expect(RegExp(r'__[A-Z_]+__').hasMatch(test), isFalse);
       expect(test, contains("const String _package = 'shop';"));
+      expect(
+        test,
+        contains("const String _libDir = 'file:///Users/me/shop-app/lib/';"),
+      );
       expect(test, contains('const bool _firstScreen = true;'));
       expect(test, contains("<String>['Settings']"));
     });

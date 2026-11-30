@@ -66,6 +66,7 @@ class Timings {
         trace: trace,
         package: config.package,
         leaks: config.leaks,
+        libDir: Directory('${config.root}/lib').absolute.uri.toString(),
       ),
     );
     for (final Object? f

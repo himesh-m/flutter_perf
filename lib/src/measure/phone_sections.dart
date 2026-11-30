@@ -67,7 +67,7 @@ class PhoneSections {
       rows.add(<String>[
         '`${r[0]}`',
         mine ? '`${_libPath('${r[1]}')}`' : _short('${r[1]}'),
-        fmt((asNum(r[2]) ?? 0) / 1000, 'ms'),
+        (asNum(r[2]) ?? 0) == 0 ? '-' : fmt((asNum(r[2]) ?? 0) / 1000, 'ms'),
         fmt((asNum(r[3]) ?? 0) / 1000, 'ms'),
       ]);
     }
@@ -84,7 +84,7 @@ class PhoneSections {
       rows,
       note:
           'From the CPU samples the VM keeps in profile mode, as DevTools\' CPU profiler (bottom up). '
-          'Your code first (a `lib/` path), by total time; then the busiest functions overall. '
+          'Your code first (a `lib/` path), by total time; then the busiest functions overall. Engine and VM-internal frames are hidden, as in DevTools. '
           '${asNum(cpu['samples']) ?? 0} samples over ${fmt((asNum(cpu['window_us']) ?? 0) / 1000, 'ms')}.',
     );
   }
@@ -140,16 +140,19 @@ class PhoneSections {
     final List<List<String>> rows = <List<String>>[];
     for (final (int i, String name) in _screens.indexed) {
       final Map<String, Object?> idle = asMap(data['idle_$i']);
-      final num frames = asNum(idle['frames']) ?? 0;
-      if (frames == 0) continue;
+      final num? frames = asNum(idle['frames']);
+      if (frames == null) continue;
       final List<List<Object?>> widgets = _rows(idle['widgets']);
       rows.add(<String>[
         name,
         '$frames',
-        <String>[
-          for (final List<Object?> w in widgets.take(5))
-            '`${w[0]}`${yours['${w[0]}'] == null ? '' : ' (${yours['${w[0]}']})'} ×${w[2]}',
-        ].join(', '),
+        if (frames == 0)
+          'none - nothing redrew'
+        else
+          <String>[
+            for (final List<Object?> w in widgets.take(5))
+              '`${w[0]}`${yours['${w[0]}'] == null ? '' : ' (${yours['${w[0]}']})'} ×${w[2]}',
+          ].join(', '),
       ]);
     }
     if (rows.isEmpty) return null;
