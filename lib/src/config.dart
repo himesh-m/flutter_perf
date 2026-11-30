@@ -13,6 +13,7 @@ class PerfConfig {
     this.phoneEntry,
     this.scrollSteps = const <ScrollStep>[],
     this.scrollScreens = const <ScrollScreen>[],
+    this.leakChecks = const <ScrollScreen>[],
     this.budgets = const <String, num>{},
     this.imageWidget,
     this.exclude = const <String>[],
@@ -49,6 +50,7 @@ class PerfConfig {
         ..._steps(scroll['steps']),
       ],
       scrollScreens: _screens(scroll['screens']),
+      leakChecks: _screens(yaml['leaks']),
       budgets: <String, num>{
         ...defaultBudgets,
         for (final MapEntry<Object?, Object?> e in _map(
@@ -85,6 +87,8 @@ class PerfConfig {
     'scroll_p90_build_ms': 8,
     'scroll_p90_raster_ms': 8,
     'jank_pct': 5,
+    'first_screen_ms': 2500,
+    'leaks': 0,
     'eager_lists': 0,
     'full_size_images': 0,
     'missing_const': 0,
@@ -109,6 +113,17 @@ class PerfConfig {
   List<ScrollScreen> get screens => scrollScreens.isEmpty
       ? const <ScrollScreen>[ScrollScreen('Main list', <ScrollStep>[])]
       : scrollScreens;
+
+  /// perf.yaml's `leaks:`: steps that close and reopen a screen, repeated to find what stays alive.
+  final List<ScrollScreen> leakChecks;
+
+  /// [leakChecks], or every screen whose steps start with `back` (going back and reopening it is a cycle).
+  List<ScrollScreen> get leaks => leakChecks.isNotEmpty
+      ? leakChecks
+      : <ScrollScreen>[
+          for (final ScrollScreen s in scrollScreens)
+            if (s.steps.isNotEmpty && s.steps.first.kind == 'back') s,
+        ];
   final Map<String, num> budgets;
   final ImageWidget? imageWidget;
   final List<String> exclude;
@@ -253,7 +268,7 @@ class ScrollScreen {
 List<ScrollScreen> _screens(Object? raw) {
   if (raw == null) return const <ScrollScreen>[];
   if (raw is! YamlList)
-    throw PerfConfigException('scroll.screens must be a list');
+    throw PerfConfigException('scroll.screens and leaks must be lists');
   return <ScrollScreen>[
     for (final (int i, Object? s) in raw.indexed)
       ScrollScreen(

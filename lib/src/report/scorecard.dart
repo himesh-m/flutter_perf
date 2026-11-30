@@ -55,6 +55,13 @@ const List<Aspect> aspects = <Aspect>[
     'Move work out of main() and the first screen until after the first frame.',
   ),
   Aspect(
+    'first_screen_ms',
+    'Startup: main() to the first list on screen',
+    'ms',
+    'first_screen_ms',
+    'What users wait for: shorten splash delays, load the first screen\'s data in parallel, show cached data first.',
+  ),
+  Aspect(
     'scroll_p90_build_ms',
     'Scroll: p90 build time',
     'ms',
@@ -81,6 +88,13 @@ const List<Aspect> aspects = <Aspect>[
     'mb',
     'memory_peak_mb',
     'Size images to their drawn size, dispose controllers, and avoid keeping whole lists of models in memory.',
+  ),
+  Aspect(
+    'leaks',
+    'Memory: classes left alive after a screen closes',
+    'count',
+    'leaks',
+    'Each one is kept by something after its screen closed: dispose controllers, cancel subscriptions and timers, close cubits.',
   ),
   Aspect(
     'eager_lists',

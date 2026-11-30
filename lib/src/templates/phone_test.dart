@@ -9,6 +9,8 @@ String phoneTestFor(
   required bool benchmark,
   bool asyncMain = false,
   bool trace = true,
+  String package = 'app',
+  List<ScrollScreen> leaks = const <ScrollScreen>[],
 }) => phoneTest
     .replaceAll(
       '__CALL_MAIN__',
@@ -27,7 +29,26 @@ String phoneTestFor(
           .join(', '),
     )
     .replaceAll('__BENCHMARK__', '$benchmark')
-    .replaceAll('__TRACE__', '$trace');
+    .replaceAll('__TRACE__', '$trace')
+    .replaceAll(
+      '__FIRST_SCREEN__',
+      '${_onlyWaits(setup) && (screens.isEmpty || _onlyWaits(screens.first.steps))}',
+    )
+    .replaceAll(
+      '__LEAKS__',
+      leaks.map((ScrollScreen s) => dartString(s.name)).join(', '),
+    )
+    .replaceAll(
+      '__LEAK_STEPS__',
+      leaks
+          .map((ScrollScreen s) => '<List<String>>[${_steps(s.steps)}]')
+          .join(', '),
+    )
+    .replaceAll('__PACKAGE__', package);
+
+// main() → first list is only a fair number when nothing has to be typed or tapped first.
+bool _onlyWaits(List<ScrollStep> steps) =>
+    steps.every((ScrollStep s) => s.kind == 'wait');
 
 String _steps(List<ScrollStep> steps) => steps
     .map(
@@ -47,9 +68,11 @@ String dartString(String s) {
 }
 
 // Written into the app for a phone run and deleted after; see Timings.
-// __ENTRY__, __SETUP__, __SCREENS__, __SCREEN_STEPS__, __BENCHMARK__ and __TRACE__ are filled in.
+// The __NAME__ placeholders are filled in by phoneTestFor.
 const String phoneTest = r'''
+import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
@@ -61,6 +84,8 @@ import 'package:integration_test/integration_test.dart';
 // It comes with integration_test, so the app doesn't need to list it.
 // ignore: depend_on_referenced_packages
 import 'package:vm_service/vm_service.dart' as vm;
+// ignore: depend_on_referenced_packages
+import 'package:vm_service/vm_service_io.dart';
 
 import '__ENTRY__' as app;
 
@@ -70,6 +95,11 @@ const List<String> _screens = <String>[__SCREENS__];
 const List<List<List<String>>> _screenSteps = <List<List<String>>>[__SCREEN_STEPS__];
 const bool _benchmark = __BENCHMARK__;
 const bool _trace = __TRACE__;
+const bool _firstScreen = __FIRST_SCREEN__;
+const List<String> _leaks = <String>[__LEAKS__];
+const List<List<List<String>>> _leakSteps = <List<List<String>>>[__LEAK_STEPS__];
+const int _cycles = 5;
+const String _package = '__PACKAGE__';
 const int _rows = 1000;
 
 void main() {
@@ -81,8 +111,14 @@ void main() {
   }
 
   testWidgets('flutter_perf scroll', (WidgetTester tester) async {
+    // DevTools' Network tab reads this log; it has to be on before the app's first request.
+    HttpClient.enableTimelineLogging = true;
+    final _Vm? v = _trace ? await _Vm.connect() : null;
+    final int? appStart = await v?.now();
+    final Stopwatch sinceMain = Stopwatch()..start();
     // An async main() (loading .env, say) has to finish before the first screen exists.
     __CALL_MAIN__
+    if (_firstScreen) report('first_screen_ms', await _firstScreenMs(tester, sinceMain));
     await _settle(tester);
     for (final List<String> step in <List<String>>[__SETUP__]) {
       final String? error = await _step(tester, step[0], step[1], step[2]);
@@ -91,12 +127,21 @@ void main() {
         return;
       }
     }
+    if (v != null && appStart != null) report('cpu_start', await v.hot(appStart));
     report('screens', _screens);
     for (int s = 0; s < _screens.length; s++) {
       String? error;
-      for (final List<String> step in _screenSteps[s]) {
-        error = await _step(tester, step[0], step[1], step[2]);
-        if (error != null) break;
+      Future<void> go() async {
+        for (final List<String> step in _screenSteps[s]) {
+          error = await _step(tester, step[0], step[1], step[2]);
+          if (error != null) break;
+        }
+      }
+      // Steps that tap or go back are page transitions; time their frames too.
+      if (_screenSteps[s].any((List<String> step) => step[0] != 'wait')) {
+        await _watch(binding, go, 'open_$s');
+      } else {
+        await go();
       }
       final Finder? list = error == null ? _biggestList(tester) : null;
       if (list == null) {
@@ -104,6 +149,7 @@ void main() {
         // Later screens start from where this one left off, so stop here.
         break;
       }
+      final int? scrollStart = await v?.now();
       await binding.watchPerformance(() async {
         for (int i = 0; i < 5; i++) {
           await tester.fling(list, const Offset(0, -500), 2500);
@@ -114,6 +160,8 @@ void main() {
           await _settle(tester);
         }
       }, reportKey: 'scroll_$s');
+      // The VM samples the CPU all the time in profile mode; this just reads that window back.
+      if (v != null && scrollStart != null) report('cpu_$s', await v.hot(scrollStart));
       final int rss = ProcessInfo.currentRss;
       report('screen_${s}_rss_bytes', rss);
       // Tracing below costs memory too, so the peak is taken before the first trace.
@@ -142,6 +190,30 @@ void main() {
           debugProfileLayoutsEnabled = false;
           debugProfilePaintsEnabled = false;
         }
+        // Nothing touched: any widget built now rebuilds by itself (a timer, an endless animation).
+        debugProfileBuildsEnabled = true;
+        try {
+          final vm.Timeline idle = await binding.traceTimeline(
+            () => Future<void>.delayed(const Duration(seconds: 2)),
+            streams: <String>['Dart', 'Embedder'],
+          );
+          report('idle_$s', _idle(idle));
+        } on Object catch (e) {
+          report('idle_${s}_error', '$e');
+        } finally {
+          debugProfileBuildsEnabled = false;
+        }
+      }
+    }
+    if (v != null) {
+      report('leaks', _leaks);
+      for (int l = 0; l < _leaks.length; l++) {
+        report('leak_$l', await _leakCheck(tester, binding, v, l));
+      }
+      try {
+        report('http', await v.http());
+      } on Object catch (e) {
+        report('http_error', '$e');
       }
     }
   });
@@ -232,6 +304,184 @@ void main() {
       'results': results,
     };
   });
+  }
+}
+
+// Frames timed like a scroll; a step with no frames (nothing moved) reports nothing.
+Future<void> _watch(
+  IntegrationTestWidgetsFlutterBinding binding,
+  Future<void> Function() action,
+  String key,
+) async {
+  try {
+    await binding.watchPerformance(action, reportKey: key);
+  } on StateError {
+    // No frames to summarize; the action still ran.
+  }
+}
+
+// main() to the first screen showing a list with nothing loading - what a user waits for.
+Future<int?> _firstScreenMs(WidgetTester tester, Stopwatch sinceMain) async {
+  while (sinceMain.elapsed < const Duration(seconds: 20)) {
+    await tester.pump(const Duration(milliseconds: 16));
+    final bool loading = find
+        .byWidgetPredicate((Widget w) => w is ProgressIndicator || w is CupertinoActivityIndicator)
+        .evaluate()
+        .isNotEmpty;
+    if (!loading && _biggestList(tester) != null) return sinceMain.elapsedMilliseconds;
+  }
+  return null;
+}
+
+// Frames built and widgets rebuilt while nothing was touched.
+Map<String, Object> _idle(vm.Timeline timeline) {
+  int frames = 0;
+  for (final vm.TimelineEvent e in timeline.traceEvents ?? <vm.TimelineEvent>[]) {
+    final Map<String, Object?>? j = e.json;
+    if (j != null && j['ph'] == 'B' && j['name'] == 'BUILD') frames++;
+  }
+  return <String, Object>{
+    'frames': frames,
+    'widgets': <List<Object>>[
+      for (final List<Object> c in _costs(timeline))
+        if (c[1] == 'build') c,
+    ],
+  };
+}
+
+// Opens and closes a screen _cycles times and lists the app's classes with more instances
+// after than before - each one still alive after its screen closed, like DevTools' memory diff.
+Future<Map<String, Object>> _leakCheck(
+  WidgetTester tester,
+  IntegrationTestWidgetsFlutterBinding binding,
+  _Vm v,
+  int l,
+) async {
+  Future<String?> cycle() async {
+    for (final List<String> step in _leakSteps[l]) {
+      final String? error = await _step(tester, step[0], step[1], step[2]);
+      if (error != null) return error;
+    }
+    return null;
+  }
+
+  String? error;
+  // The first cycle warms caches up, and its frames are the open/close transition.
+  await _watch(binding, () async => error = await cycle(), 'cycle_$l');
+  if (error case final String e) return <String, Object>{'error': e};
+  try {
+    final Map<String, int> before = await v.counts();
+    for (int i = 0; i < _cycles; i++) {
+      if (await cycle() case final String e) return <String, Object>{'error': e};
+    }
+    final Map<String, int> after = await v.counts();
+    return <String, Object>{
+      'grew': <List<Object>>[
+        for (final MapEntry<String, int> c in after.entries)
+          if (c.value - (before[c.key] ?? 0) >= _cycles) <Object>[c.key, c.value - (before[c.key] ?? 0)],
+      ],
+    };
+  } on Object catch (e) {
+    return <String, Object>{'error': '$e'};
+  }
+}
+
+bool _mine(String? url) =>
+    url != null && (url.startsWith('package:$_package/') || url.contains('/$_package/lib/'));
+
+// The app's own VM Service, which is what DevTools talks to.
+class _Vm {
+  _Vm(this.service, this.isolateId);
+
+  final vm.VmService service;
+  final String isolateId;
+
+  static Future<_Vm?> connect() async {
+    try {
+      final developer.ServiceProtocolInfo info = await developer.Service.getInfo();
+      final Uri? uri = info.serverUri;
+      final String? id = developer.Service.getIsolateId(Isolate.current);
+      if (uri == null || id == null) return null;
+      final vm.VmService service = await vmServiceConnectUri(
+        'ws://localhost:${uri.port}${uri.path}ws',
+      );
+      return _Vm(service, id);
+    } on Object {
+      // Without the VM Service there are no CPU, leak or network details; timings still work.
+      return null;
+    }
+  }
+
+  Future<int> now() async => (await service.getVMTimelineMicros()).timestamp ?? 0;
+
+  // DevTools' CPU profiler, bottom up: [function, script, self µs, total µs], the app's own first.
+  Future<Map<String, Object>> hot(int from) async {
+    try {
+      final int to = await now();
+      final vm.CpuSamples s = await service.getCpuSamples(isolateId, from, to - from);
+      final int period = s.samplePeriod ?? 0;
+      final List<List<Object>> rows = <List<Object>>[
+        for (final vm.ProfileFunction f in s.functions ?? <vm.ProfileFunction>[])
+          if ((f.exclusiveTicks ?? 0) > 0 || (f.inclusiveTicks ?? 0) > 0)
+            <Object>[
+              _name(f.function as Object?),
+              f.resolvedUrl ?? '',
+              (f.exclusiveTicks ?? 0) * period,
+              (f.inclusiveTicks ?? 0) * period,
+            ],
+      ]..sort((List<Object> a, List<Object> b) => (b[2] as int).compareTo(a[2] as int));
+      final List<List<Object>> app = <List<Object>>[
+        for (final List<Object> r in rows)
+          if (_mine(r[1] as String)) r,
+      ]..sort((List<Object> a, List<Object> b) => (b[3] as int).compareTo(a[3] as int));
+      return <String, Object>{
+        'samples': s.sampleCount ?? 0,
+        'period_us': period,
+        'window_us': to - from,
+        'top': rows.take(15).toList(),
+        'app': app.take(15).toList(),
+      };
+    } on Object catch (e) {
+      return <String, Object>{'error': '$e'};
+    }
+  }
+
+  static String _name(Object? f) {
+    if (f is vm.FuncRef) {
+      final Object? owner = f.owner;
+      return owner is vm.ClassRef ? '${owner.name}.${f.name}' : '${f.name}';
+    }
+    if (f is vm.NativeFunction) return f.name ?? 'native';
+    return '$f';
+  }
+
+  // Live instances of the app's own classes after a full GC.
+  Future<Map<String, int>> counts() async {
+    final vm.AllocationProfile p = await service.getAllocationProfile(isolateId, gc: true);
+    return <String, int>{
+      for (final vm.ClassHeapStats c in p.members ?? <vm.ClassHeapStats>[])
+        if (_mine(c.classRef?.library?.uri))
+          '${c.classRef?.name}|${c.classRef?.library?.uri}': c.instancesCurrent ?? 0,
+    };
+  }
+
+  // DevTools' Network tab: [method, address without query, status, ms, bytes, start µs, query hash].
+  Future<List<List<Object>>> http() async {
+    final vm.HttpProfile p = await service.getHttpProfile(isolateId);
+    return <List<Object>>[
+      for (final vm.HttpProfileRequestRef r in p.requests)
+        if (r.uri.host != 'localhost' && r.uri.host != '127.0.0.1')
+          <Object>[
+            r.method,
+            '${r.uri.scheme}://${r.uri.host}${r.uri.path}',
+            r.response?.statusCode ?? 0,
+            if (r.endTime case final DateTime end) end.difference(r.startTime).inMilliseconds else -1,
+            r.response?.contentLength ?? -1,
+            r.startTime.microsecondsSinceEpoch,
+            // Query strings can hold tokens, so only whether two requests match is kept.
+            r.uri.query.hashCode,
+          ],
+    ];
   }
 }
 
@@ -326,7 +576,9 @@ Future<String?> _step(WidgetTester tester, String kind, String target, String va
       await _settle(tester);
       return null;
     default:
-      final Finder text = find.text(target);
+      Finder text = find.text(target);
+      // An icon button has no text; its tooltip names it.
+      if (text.evaluate().isEmpty) text = find.byTooltip(target);
       if (text.evaluate().isEmpty) return 'nothing on screen says "$target" to tap';
       // The same text can be a title and a button; tap the one inside something tappable.
       Finder hit = text.first;

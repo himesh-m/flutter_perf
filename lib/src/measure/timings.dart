@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_perf/src/config.dart';
 import 'package:flutter_perf/src/measure/device.dart';
+import 'package:flutter_perf/src/measure/phone_sections.dart';
 import 'package:flutter_perf/src/measure/shell.dart';
 import 'package:flutter_perf/src/report/benchmark.dart';
 import 'package:flutter_perf/src/report/format.dart';
@@ -63,6 +64,8 @@ class Timings {
         benchmark: benchmark,
         asyncMain: _asyncMain,
         trace: trace,
+        package: config.package,
+        leaks: config.leaks,
       ),
     );
     for (final Object? f
@@ -75,7 +78,14 @@ class Timings {
       );
     }
     final List<List<String>> screens = _screens(data, metrics);
-    if (trace) _traces(data);
+    if (trace) {
+      _traces(data);
+      if (screens.isNotEmpty || data['first_screen_ms'] != null) {
+        _sections.addAll(
+          PhoneSections(data, config.package, _appClasses()).build(metrics),
+        );
+      }
+    }
     return PhoneResult(
       metrics,
       screens,

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:flutter_perf/src/commands/budgets.dart';
+import 'package:flutter_perf/src/commands/ci.dart';
 import 'package:flutter_perf/src/commands/clean_assets.dart';
 import 'package:flutter_perf/src/commands/compare.dart';
 import 'package:flutter_perf/src/commands/devtools.dart';
@@ -23,6 +24,7 @@ Future<void> main(List<String> args) async {
         ..addCommand(_Compare())
         ..addCommand(_CleanAssets())
         ..addCommand(_Devtools())
+        ..addCommand(_Ci())
         ..addCommand(
           _Simple(
             'budgets',
@@ -167,7 +169,7 @@ class _Report extends Command<int> {
         'trace',
         defaultsTo: true,
         help:
-            'A second, tracked scroll per screen: widget costs and timelines (about 30 s each).',
+            'DevTools-level detail on a phone run: widget costs, timelines, CPU, idle rebuilds, leaks and network (about 1 min per screen).',
       )
       ..addFlag(
         'fail-on-drop',
@@ -376,4 +378,24 @@ class _Devtools extends Command<int> {
     PerfConfig.load(_root),
     deviceId: argResults?.option('device'),
   );
+}
+
+class _Ci extends Command<int> {
+  _Ci() {
+    argParser.addFlag(
+      'overwrite',
+      negatable: false,
+      help: 'Rewrite the workflow even if it exists.',
+    );
+  }
+
+  @override
+  String get name => 'ci';
+  @override
+  String get description =>
+      'Add a GitHub Actions workflow that scores each pull request and posts the scorecard on it.';
+
+  @override
+  Future<int> run() async =>
+      runCi(_root, overwrite: argResults?.flag('overwrite') ?? false);
 }

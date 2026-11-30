@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_perf/src/config.dart';
@@ -85,7 +86,10 @@ Future<int> runInit(
   }
 
   if (hook) await _installHook(root, shell);
-  if (claude) _installSkill(root, overwrite);
+  if (claude) {
+    _installSkill(root, overwrite);
+    _installMcp(root);
+  }
   stdout.writeln(
     '''
 
@@ -94,6 +98,7 @@ Next:
   flutter_perf budgets         set size and startup budgets from that run
   flutter_perf baseline        save that run as perf_baseline.json and commit it
   flutter_perf fix             fix what can be fixed automatically
+  flutter_perf ci              score every pull request on GitHub Actions
   /perf                        in Claude Code: measure, fix everything, show before → after''',
   );
   return 0;
@@ -320,5 +325,43 @@ void _installSkill(String root, bool overwrite) {
   skill.writeAsStringSync(claudeSkill.trimLeft());
   stdout.writeln(
     'flutter_perf: added /perf for Claude Code (.claude/skills/perf/SKILL.md - commit it to share)',
+  );
+}
+
+/// Adds Dart's own MCP server to .mcp.json, so Claude Code can see the running app
+/// (widget tree, runtime errors, hot reload) while it fixes what the report found.
+void _installMcp(String root) {
+  final File file = File('$root/.mcp.json');
+  Map<String, Object?> json = <String, Object?>{};
+  if (file.existsSync()) {
+    try {
+      final Object? parsed = jsonDecode(file.readAsStringSync());
+      if (parsed is! Map<String, Object?>) throw const FormatException();
+      json = parsed;
+    } on FormatException {
+      stdout.writeln(
+        'flutter_perf: .mcp.json is not a JSON object - left alone, no Dart MCP server added',
+      );
+      return;
+    }
+  }
+  final Object? servers = json['mcpServers'];
+  final Map<String, Object?> all = servers is Map<String, Object?>
+      ? servers
+      : <String, Object?>{};
+  if (all.containsKey('dart')) {
+    stdout.writeln('flutter_perf: .mcp.json already has a dart server - kept');
+    return;
+  }
+  all['dart'] = <String, Object?>{
+    'command': 'dart',
+    'args': <String>['mcp-server'],
+  };
+  json['mcpServers'] = all;
+  file.writeAsStringSync(
+    '${const JsonEncoder.withIndent('  ').convert(json)}\n',
+  );
+  stdout.writeln(
+    'flutter_perf: added Dart\'s MCP server to .mcp.json - Claude Code asks once before using it',
   );
 }

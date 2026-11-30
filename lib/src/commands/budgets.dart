@@ -5,7 +5,7 @@ import 'package:flutter_perf/src/config.dart';
 import 'package:flutter_perf/src/report/format.dart';
 
 /// Sets size, startup and memory budgets in perf.yaml from the last report: sizes +5%,
-/// startup +30% (phones vary run to run), memory +15%. Returns an exit code.
+/// startup and first screen +30% (phones vary run to run), memory +15%. Returns an exit code.
 int runBudgets(PerfConfig config, String out) {
   final Map<String, Object?> metrics = asMap(
     readJson('${config.root}/$out/report.json')['metrics'],
@@ -21,6 +21,8 @@ int runBudgets(PerfConfig config, String out) {
     if (asNum(metrics['ios_app_kb']) case final num kb) 'ios_app_mb': _mb(kb),
     if (asNum(metrics['startup_ms']) case final num ms)
       'startup_ms': '${(ms * 1.3 / 10).ceil() * 10}',
+    if (asNum(metrics['first_screen_ms']) case final num ms)
+      'first_screen_ms': '${(ms * 1.3 / 10).ceil() * 10}',
     if (asNum(metrics['memory_peak_mb']) case final num mb)
       'memory_peak_mb': '${(mb * 1.15).ceil()}',
   };

@@ -7,7 +7,7 @@ description: Measure this Flutter app with flutter_perf, fix every performance f
 
 # /perf: measure, fix everything, prove it
 
-`flutter_perf` scores app size, startup, scrolling and code out of 100. Your job is to raise
+`flutter_perf` scores app size, startup, scrolling, memory and code out of 100, and names the slow functions, leaks and repeated network calls behind them. Your job is to raise
 the score as far as it safely goes, then show before → after. Arguments, if given, narrow it:
 `quick` (code only), `code`, `size`, `startup`, `scroll`, or a path under `lib/`.
 
@@ -25,6 +25,8 @@ the score as far as it safely goes, then show before → after. Arguments, if gi
 - Scroll not measured because the first screen has no list? Read the app's first screens and
   set `scroll.steps` in `perf.yaml` (`type` into fields by label, `tap` texts, `wait` seconds)
   to reach the main list, with test credentials only. Show the user, then measure again.
+- No "Leaks" section? Add `leaks:` to `perf.yaml`: for the main screens, steps that open and
+  close each one from where the scroll ends (`[{tap: <button text or tooltip>}, {back: 1}]`).
 - Copy `build/flutter_perf/report.json` to `build/flutter_perf-start.json`; that is the "before".
 - Before touching code: `git status`. Ask the user to commit or stash if there are changes in
   files you will edit.
@@ -61,6 +63,12 @@ change minimal. Never edit generated files.
 | Memory over budget | Size images to the drawn size, dispose controllers and streams, don't keep whole model lists in widgets; compare the "Memory after" column per screen |
 | Startup over budget | Read "Where startup time goes": a big engine share means native setup or plugins; a big `main()` share means app code. Find awaits in `main()` and the first screen's `initState`; defer what the first frame doesn't need (`unawaited` with a reason, or after `addPostFrameCallback`); lazy DI registrations |
 | Scroll build time / jank | Start from "Where scroll time goes" for the worst screen in "Scroll by screen": fix the top widgets marked as yours first: `const` constructors, smaller `BlocBuilder` scopes with `buildWhen`, no sorting/parsing in `build()`, `itemExtent`/`prototypeItem` on fixed-height lists |
+| Slow function in "Where CPU time goes" | Your code (a `lib/` path) with a big total: open it, move the work out of the hot path (cache it in state, compute it once in the cubit, `compute()` for heavy parsing) |
+| "Rebuilds while nothing was touched" | Find what drives them (timer, stream, `AnimationController.repeat`, a cubit emitting the same state); stop it when off screen, add `buildWhen`, or make states `Equatable` so equal ones don't rebuild |
+| Leaks | Each class listed outlives its screen: dispose every controller, cancel subscriptions and timers in `dispose()`/`close()`, remove listeners, don't keep screens' objects in singletons |
+| Network repeats | The same call fetched again: cache it in the repository or fetch once and share; failed calls: check the address and error handling |
+| First screen slow | Splash delays, sequential awaits before the first screen's data, no cached data; load in parallel (`Future.wait`) and show cached data first |
+| Page transitions janky | The opened screen does too much in its first frame: defer heavy work to after the transition, size images, avoid building off-screen tabs |
 | Scroll raster time | Fewer `Opacity`/`ClipRRect`/shadows in rows, `RepaintBoundary` around animated parts, sized images |
 
 Anything you can't fix safely: leave it, and say why in the final summary.
@@ -70,6 +78,8 @@ Anything you can't fix safely: leave it, and say why in the final summary.
 - `dart analyze` (use `--fatal-infos` if the project's CI does) - no new issues.
 - `flutter test` - nothing that passed before fails now.
 - If you changed a screen and a phone or simulator is available, open it and check it still looks right.
+  With the `dart` MCP server (init adds it to `.mcp.json`), launch the app and use its runtime
+  errors and widget tree to confirm the screen still works.
 
 ## 6. Measure again and report
 
