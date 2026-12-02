@@ -50,7 +50,9 @@ home, splash, welcome or login pages) and fill in `perf.yaml`:
 
 - `scroll.steps` - from launch to the main list: `tap` a visible text or an icon button's
   tooltip (a `PopupMenuButton` with no tooltip is "Show menu"), `type` into fields by label or
-  hint, `wait` seconds for data. Prefer a guest or demo path; if a login is required, ask the
+  hint, `wait` seconds for data. Use `tap_if` for anything that shows only sometimes (a
+  welcome page a signed-in app skips, a popup): it taps when the text is there and moves on
+  when it isn't. Prefer a guest or demo path; if a login is required, ask the
   user for a **test** account (perf.yaml is committed - never a real password).
 - `scroll.screens` (optional) - other lists, each with steps from where the last ended.
 - `leaks:` - 1-3 screens the user opens and closes often (settings, a detail page), as

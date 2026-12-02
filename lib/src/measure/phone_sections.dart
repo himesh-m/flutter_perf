@@ -214,10 +214,19 @@ class PhoneSections {
     final Map<String, List<List<Object?>>> byAddress =
         <String, List<List<Object?>>>{};
     for (final List<Object?> c in calls) {
-      final String path = '${c[1]}'.replaceAllMapped(
-        RegExp(r'/(\d+|[0-9a-f-]{16,})(?=/|$)'),
-        (Match m) => '/:id',
-      );
+      final String path = '${c[1]}'
+          .replaceAllMapped(
+            RegExp(r'/(\d+|[0-9a-f-]{16,})(?=/|$)'),
+            (Match m) => '/:id',
+          )
+          // Files from one folder (icons, images) are one row, not one per file.
+          .replaceAllMapped(
+            RegExp(
+              r'/[^/]+\.(png|jpe?g|webp|gif|svg|json|mp4)$',
+              caseSensitive: false,
+            ),
+            (Match m) => '/*.${m[1]?.toLowerCase()}',
+          );
       byAddress.putIfAbsent('${c[0]} $path', () => <List<Object?>>[]).add(c);
     }
     final List<List<String>> rows = <List<String>>[];
@@ -248,8 +257,8 @@ class PhoneSections {
         '${e.value.length}',
         repeats == 0 ? '' : '$repeats',
         failed == 0 ? '' : '$failed',
-        ms.isEmpty ? '-' : fmt(ms[ms.length ~/ 2], 'ms'),
-        ms.isEmpty ? '-' : fmt(ms.last, 'ms'),
+        ms.isEmpty ? '-' : _ms(ms[ms.length ~/ 2]),
+        ms.isEmpty ? '-' : _ms(ms.last),
         bytes == 0 ? '-' : fmt(bytes, 'bytes'),
       ]);
     }
@@ -274,6 +283,9 @@ class PhoneSections {
           'address and query fetched again: cache it or fetch once. Query strings are never saved.',
     );
   }
+
+  // A cached response takes no measurable time.
+  static String _ms(num ms) => ms < 1 ? '< 1 ms' : fmt(ms, 'ms');
 
   static String _short(String url) {
     if (url.startsWith('package:')) {

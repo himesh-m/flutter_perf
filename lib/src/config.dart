@@ -220,6 +220,9 @@ class PerfConfigException implements Exception {
 /// One step on the way to the list: tap a text, type into a field found by its label, or wait.
 class ScrollStep {
   const ScrollStep.tap(this.target) : kind = 'tap', value = '';
+
+  /// Taps only when the text is on screen: a welcome page or popup that shows sometimes.
+  const ScrollStep.tapIf(this.target) : kind = 'tap_if', value = '';
   const ScrollStep.type(this.target, this.value) : kind = 'type';
   ScrollStep.wait(num seconds) : kind = 'wait', target = '', value = '$seconds';
   ScrollStep.back(int times) : kind = 'back', target = '', value = '$times';
@@ -250,11 +253,14 @@ List<ScrollStep> _steps(Object? raw) {
   final List<ScrollStep> steps = <ScrollStep>[];
   for (final Object? item in raw) {
     final Object? tap = item is YamlMap ? item['tap'] : null;
+    final Object? tapIf = item is YamlMap ? item['tap_if'] : null;
     final Object? type = item is YamlMap ? item['type'] : null;
     final Object? wait = item is YamlMap ? item['wait'] : null;
     final Object? back = item is YamlMap ? item['back'] : null;
     if (item is YamlMap && item.length == 1 && tap != null) {
       steps.add(ScrollStep.tap('$tap'));
+    } else if (item is YamlMap && item.length == 1 && tapIf != null) {
+      steps.add(ScrollStep.tapIf('$tapIf'));
     } else if (item is YamlMap && item.length == 1 && type is YamlMap) {
       for (final MapEntry<Object?, Object?> e in type.entries) {
         steps.add(ScrollStep.type('${e.key}', '${e.value ?? ''}'));
@@ -265,7 +271,7 @@ List<ScrollStep> _steps(Object? raw) {
       steps.add(ScrollStep.back(back is int ? back : 1));
     } else {
       throw PerfConfigException(
-        'scroll steps: "$item" should be {tap: <text>}, {type: {<field label>: <text>}}, '
+        'scroll steps: "$item" should be {tap: <text>}, {tap_if: <text>}, {type: {<field label>: <text>}}, '
         '{wait: <seconds>} or {back: <times>}',
       );
     }

@@ -225,6 +225,7 @@ scroll:
   # steps:
   #   - type: {Email: perf@example.com, Password: perf1234}   # fields found by label or hint
   #   - tap: Login                                          # any text on screen
+  #   - tap_if: Not now                                     # only if it shows (a popup)
   #   - wait: 2                                             # seconds, e.g. for data to load
   # Screens to scroll, each reached by its steps from where the last one ended. Without
   # this, the screen the steps above end on is scrolled.

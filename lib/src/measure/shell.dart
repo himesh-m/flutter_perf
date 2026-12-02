@@ -19,23 +19,57 @@ class Shell {
     List<String> args, {
     String? log,
     Map<String, String>? env,
+    Duration? timeout,
+    Pattern? stopOn,
   }) async {
-    final ProcessResult r = await Process.run(
+    final Process p = await Process.start(
       exe,
       args,
       workingDirectory: root,
       environment: env,
-      stdoutEncoding: utf8,
-      stderrEncoding: utf8,
       runInShell: Platform.isWindows,
     );
+    // Written as it arrives, so a long or stuck run can be followed (tail -f).
+    IOSink? sink;
     if (log != null) {
       Directory(logDir).createSync(recursive: true);
-      File('$logDir/$log.log').writeAsStringSync(
-        '\$ $exe ${args.join(' ')}\n${r.stdout}\n${r.stderr}',
-      );
+      sink = File('$logDir/$log.log').openWrite()
+        ..writeln('\$ $exe ${args.join(' ')}');
     }
-    return r;
+    final StringBuffer out = StringBuffer();
+    final StringBuffer err = StringBuffer();
+    Future<void> pipe(
+      Stream<List<int>> s,
+      StringBuffer into,
+    ) => s.transform(utf8.decoder).listen((String chunk) {
+      into.write(chunk);
+      sink?.write(chunk);
+      // A line that means the rest would only wait (a failed build) ends the run now.
+      if (stopOn != null && chunk.contains(stopOn)) {
+        sink?.writeln('\nflutter_perf: stopped - this run cannot go on');
+        p.kill();
+      }
+    }).asFuture<void>();
+    final List<Object?> done = await Future.wait(<Future<Object?>>[
+      if (timeout == null)
+        p.exitCode
+      else
+        p.exitCode.timeout(
+          timeout,
+          onTimeout: () {
+            sink?.writeln(
+              '\nflutter_perf: stopped after ${timeout.inMinutes} min',
+            );
+            p.kill();
+            return 124;
+          },
+        ),
+      pipe(p.stdout, out),
+      pipe(p.stderr, err),
+    ]);
+    await sink?.flush();
+    await sink?.close();
+    return ProcessResult(p.pid, done.first as int? ?? 1, '$out', '$err');
   }
 
   /// [run], returning trimmed stdout, or null when it fails.

@@ -18,24 +18,33 @@
 
 ## Quickest start: Claude Code
 
-Add the skill once per machine:
+Once per machine, in Claude Code:
+
+```
+/plugin marketplace add himesh-m/flutter_perf
+/plugin install flutter-perf@flutter-perf
+```
+
+Then, in any Flutter project:
+
+| Command | Does |
+|---|---|
+| `/flutter-perf:init` | Installs the tool if missing, sets the project up, writes the steps that reach its lists and the leak checks, quick check |
+| `/flutter-perf:report` | Measure everything (phone on USB for startup, scroll, memory, leaks, CPU, network) |
+| `/flutter-perf:quick` | Code checks only, no phone |
+| `/flutter-perf:fix` | Plan, ask, fix automatically and by hand, verify, before -> after |
+| `/flutter-perf:clean-assets` | Delete unused assets, asking for each |
+| `/flutter-perf:budgets`, `:baseline` | Limits from the last run / save it to compare with |
+| `/flutter-perf:compare <branch>` | This branch against another |
+| `/flutter-perf:devtools`, `:ci`, `:update` | DevTools / PR workflow / latest tool |
+
+Plain requests work too ("check this app's performance"). The plugin updates itself; its source is [`claude-plugin/`](claude-plugin/).
+
+Without plugins, one file gives the same as `/flutter-perf init`, `/flutter-perf report` and so on:
 
 ```bash
 mkdir -p ~/.claude/skills/flutter-perf && curl -fsSL https://raw.githubusercontent.com/himesh-m/flutter_perf/main/claude-plugin/skills/flutter-perf/SKILL.md -o ~/.claude/skills/flutter-perf/SKILL.md
 ```
-
-Then, in any Flutter project in Claude Code:
-
-```
-/flutter-perf init            # installs the tool from this repo if missing, sets the project up
-/flutter-perf report          # measure everything (phone on USB for startup and scroll)
-/flutter-perf fix             # plan, ask, fix, verify, before -> after
-/flutter-perf quick | clean-assets | budgets | baseline | compare <branch> | devtools | ci | update
-```
-
-`init` also reads the app's first screens and writes the steps that reach its lists and the leak checks. The skill's source is [`claude-plugin/skills/flutter-perf/SKILL.md`](claude-plugin/skills/flutter-perf/SKILL.md); run the same command to update it.
-
-Or as a Claude Code plugin, which updates itself: `/plugin marketplace add himesh-m/flutter_perf`, then `/plugin install flutter-perf@flutter-perf`; the command is `/flutter-perf:flutter-perf init`.
 
 ## Install
 
@@ -173,6 +182,7 @@ scroll:
   steps:                                   # once, at the start (a login, say)
     - type: {Email: perf@example.com, Password: perf1234}   # field label or hint → text
     - tap: Log in                          # any text on screen
+    - tap_if: Not now                      # only if it shows (a popup, a welcome page)
     - wait: 2                              # seconds, e.g. while data loads
   screens:                                 # optional: scroll several screens
     - name: Shop

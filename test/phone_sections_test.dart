@@ -132,6 +132,25 @@ void main() {
       '6 KB',
     ]);
     expect(net?.rows[1][0], '`GET https://api.x.com/patients/:id`');
+
+    final List<ReportSection> icons = PhoneSections(
+      <String, Object?>{
+        'http': <Object?>[
+          <Object?>['GET', 'https://cdn.x.com/icons/A.png', 200, 0, 9, 1, 0],
+          <Object?>['GET', 'https://cdn.x.com/icons/B.PNG', 200, 0, 9, 2, 0],
+        ],
+      },
+      'shop',
+      <String, String>{},
+    ).build(<String, num>{});
+    expect(section(icons, 'Network')?.rows.single.sublist(0, 6), <String>[
+      '`GET https://cdn.x.com/icons/*.png`',
+      '2',
+      '',
+      '',
+      '< 1 ms',
+      '< 1 ms',
+    ]);
     expect(net?.rows[1][3], '1');
   });
 
@@ -213,11 +232,12 @@ scroll:
         File('${dir.path}/perf.yaml').writeAsStringSync('''
 leaks:
   - name: Settings
-    steps: [{tap: Settings}, {back: 1}]
+    steps: [{tap_if: Skip}, {tap: Settings}, {back: 1}]
 ''');
         final ScrollScreen leak = PerfConfig.load(dir.path).leaks.single;
         expect(leak.name, 'Settings');
         expect(leak.steps, <ScrollStep>[
+          const ScrollStep.tapIf('Skip'),
           ScrollStep.tap('Settings'),
           ScrollStep.back(1),
         ]);
@@ -265,6 +285,18 @@ leaks:
       );
       expect(test, contains('const bool _firstScreen = true;'));
       expect(test, contains("<String>['Settings']"));
+    });
+
+    test('an async main is awaited even when it is declared void', () {
+      final String test = phoneTestFor(
+        'package:shop/main.dart',
+        const <ScrollStep>[],
+        const <ScrollScreen>[ScrollScreen('Home', <ScrollStep>[])],
+        benchmark: false,
+        asyncMain: true,
+      );
+      expect(test, contains('Function.apply(app.main, <Object?>[])'));
+      expect(test, isNot(contains('await app.main()')));
     });
 
     test(

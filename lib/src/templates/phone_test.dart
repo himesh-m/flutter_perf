@@ -15,7 +15,11 @@ String phoneTestFor(
 }) => phoneTest
     .replaceAll(
       '__CALL_MAIN__',
-      asyncMain ? 'await app.main();' : 'app.main();',
+      // `void main() async` can't be awaited by type, but still returns a Future at run time.
+      asyncMain
+          ? 'final Object? started = Function.apply(app.main, <Object?>[]);\n'
+                '    if (started is Future<Object?>) await started;'
+          : 'app.main();',
     )
     .replaceAll('__ENTRY__', entryImport)
     .replaceAll('__SETUP__', _steps(setup))
@@ -114,6 +118,12 @@ void main() {
     binding.reportData = <String, Object?>{...?binding.reportData, key: value};
   }
 
+  // Shows in build/flutter_perf/logs while the run goes, so a stuck step is easy to find.
+  void progress(String what) {
+    debugPrint('flutter_perf: $what');
+    report('last_step', what);
+  }
+
   testWidgets('flutter_perf scroll', (WidgetTester tester) async {
     // DevTools' Network tab reads this log; it has to be on before the app's first request.
     HttpClient.enableTimelineLogging = true;
@@ -121,19 +131,24 @@ void main() {
     final int? appStart = await v?.now();
     final Stopwatch sinceMain = Stopwatch()..start();
     // An async main() (loading .env, say) has to finish before the first screen exists.
+    progress('starting the app');
     __CALL_MAIN__
+    progress('app started');
     if (_firstScreen) report('first_screen_ms', await _firstScreenMs(tester, sinceMain));
     await _settle(tester);
     for (final List<String> step in <List<String>>[__SETUP__]) {
+      progress('setup step: ${step[0]} ${step[1]}');
       final String? error = await _step(tester, step[0], step[1], step[2]);
       if (error != null) {
         report('scroll_error', error);
         return;
       }
     }
+    progress('CPU samples for app start');
     if (v != null && appStart != null) report('cpu_start', await v.hot(appStart));
     report('screens', _screens);
     for (int s = 0; s < _screens.length; s++) {
+      progress('screen ${_screens[s]}');
       String? error;
       Future<void> go() async {
         for (final List<String> step in _screenSteps[s]) {
@@ -212,15 +227,17 @@ void main() {
     if (v != null) {
       report('leaks', _leaks);
       for (int l = 0; l < _leaks.length; l++) {
+        progress('leak check ${_leaks[l]}');
         report('leak_$l', await _leakCheck(tester, binding, v, l));
       }
+      progress('network calls');
       try {
         report('http', await v.http());
       } on Object catch (e) {
         report('http_error', '$e');
       }
     }
-  });
+  }, timeout: const Timeout(Duration(minutes: 12)));
 
   final Map<String, Object?> results = <String, Object?>{};
 
@@ -257,6 +274,7 @@ void main() {
     testWidgets('list: eager Column vs ListView.builder', (
     WidgetTester tester,
   ) async {
+    progress('fix benchmark: lists');
     // Warm-up so the first variant doesn't pay for shader/font loading.
     await measureList(tester, 'warmup', const _LazyList());
     await measureList(tester, 'eager', const _EagerList());
@@ -268,6 +286,7 @@ void main() {
     testWidgets('image: full decode vs decode at drawn size', (
     WidgetTester tester,
   ) async {
+    progress('fix benchmark: images');
     final Uint8List photo = await tester.runAsync(_photoPng) ?? Uint8List(0);
 
     Future<Map<String, num>> decode(int? targetWidth) async {
@@ -589,7 +608,9 @@ Future<String?> _step(WidgetTester tester, String kind, String target, String va
       Finder text = find.text(target);
       // An icon button has no text; its tooltip names it.
       if (text.evaluate().isEmpty) text = find.byTooltip(target);
-      if (text.evaluate().isEmpty) return 'nothing on screen says "$target" to tap';
+      if (text.evaluate().isEmpty) {
+        return kind == 'tap_if' ? null : 'nothing on screen says "$target" to tap';
+      }
       // The same text can be a title and a button; tap the one inside something tappable.
       Finder hit = text.first;
       for (int i = 0; i < text.evaluate().length; i++) {
@@ -658,8 +679,9 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListTile(
         leading: CircleAvatar(child: Text('${i % 100}')),
-        title: Text('Patient $i'),
-        subtitle: Text(i.isEven ? 'female · 1980-01-01' : 'male · 1975-06-15'),
+        // flutter_perf's own sample list, not the app's.
+        title: Text('Sample row $i'),
+        subtitle: Text(i.isEven ? 'flutter_perf benchmark' : 'list fix comparison'),
         trailing: const Icon(Icons.chevron_right),
       );
 }

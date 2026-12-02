@@ -363,7 +363,7 @@ class Timings {
     }
     if (rows.isEmpty && names.isNotEmpty) {
       stdout.writeln(
-        'flutter_perf: scroll not measured - see ${shell.logPath('flutter_perf_phone')}',
+        'flutter_perf: scroll not measured${data['last_step'] == null ? '' : ' - it stopped at "${data['last_step']}"'} - see ${shell.logPath('flutter_perf_phone')}',
       );
     }
     if (asNum(data['memory_peak_bytes']) case final num peak
@@ -422,18 +422,52 @@ class Timings {
         ..createSync(recursive: true)
         ..writeAsStringSync(driver.replaceAll('__NAME__', name));
       if (result.existsSync()) result.deleteSync();
-      await shell.run('flutter', <String>[
-        'drive',
-        '--profile',
-        '--no-dds',
-        '-d',
-        device.id,
-        ..._flavorArgs,
-        '--driver',
-        driverFile.path,
-        '--target',
+      // A test that doesn't compile makes flutter drive start the last app built instead,
+      // and then wait forever for a test that never runs. Catch it here.
+      final ProcessResult analyzed = await shell.run('dart', <String>[
+        'analyze',
+        '--format=machine',
         testFile.path,
-      ], log: name);
+      ], log: '$name-analyze');
+      final String? compileError = '${analyzed.stdout}\n${analyzed.stderr}'
+          .split('\n')
+          .where((String l) => l.startsWith('ERROR|'))
+          .map((String l) => l.split('|').sublist(7).join('|'))
+          .firstOrNull;
+      if (compileError != null) {
+        return <String, Object?>{
+          'scroll_error':
+              'the phone test flutter_perf wrote does not compile for this app ($compileError) - '
+              'please report it at github.com/himesh-m/flutter_perf/issues',
+        };
+      }
+      final ProcessResult drive = await shell.run(
+        'flutter',
+        <String>[
+          'drive',
+          '--profile',
+          '--no-dds',
+          '-d',
+          device.id,
+          ..._flavorArgs,
+          '--driver',
+          driverFile.path,
+          '--target',
+          testFile.path,
+        ],
+        log: name,
+        timeout: const Duration(minutes: 30),
+        stopOn: 'Could not build the precompiled application',
+      );
+      if (!result.existsSync() &&
+          '${drive.stdout}'.contains(
+            'Could not build the precompiled application',
+          )) {
+        return <String, Object?>{
+          'scroll_error':
+              'the test app did not build for the phone - see ${shell.logPath(name)}',
+        };
+      }
       return readJson(result.path);
     } finally {
       for (final File f in <File>[testFile, driverFile]) {
