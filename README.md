@@ -14,6 +14,29 @@
 | Code: images decoded at full size | 1        | 0       | −1     | 75 → 100  | ≤ 0      |
 ```
 
+**Guide:** [`docs/guide.html`](docs/guide.html) is a one-page overview - what it measures, setup, commands, CI. Open it in a browser after cloning.
+
+## Quickest start: Claude Code
+
+Add the skill once per machine:
+
+```bash
+mkdir -p ~/.claude/skills/flutter-perf && curl -fsSL https://raw.githubusercontent.com/himesh-m/flutter_perf/main/claude-plugin/skills/flutter-perf/SKILL.md -o ~/.claude/skills/flutter-perf/SKILL.md
+```
+
+Then, in any Flutter project in Claude Code:
+
+```
+/flutter-perf init            # installs the tool from this repo if missing, sets the project up
+/flutter-perf report          # measure everything (phone on USB for startup and scroll)
+/flutter-perf fix             # plan, ask, fix, verify, before -> after
+/flutter-perf quick | clean-assets | budgets | baseline | compare <branch> | devtools | ci | update
+```
+
+`init` also reads the app's first screens and writes the steps that reach its lists and the leak checks. The skill's source is [`claude-plugin/skills/flutter-perf/SKILL.md`](claude-plugin/skills/flutter-perf/SKILL.md); run the same command to update it.
+
+Or as a Claude Code plugin, which updates itself: `/plugin marketplace add himesh-m/flutter_perf`, then `/plugin install flutter-perf@flutter-perf`; the command is `/flutter-perf:flutter-perf init`.
+
 ## Install
 
 Once per machine (needs Flutter on your PATH):
@@ -22,13 +45,14 @@ Once per machine (needs Flutter on your PATH):
 dart pub global activate --source git https://github.com/himesh-m/flutter_perf.git
 ```
 
-The repo is private: you need read access, and git must be able to sign in to GitHub (as it does for `git clone`). Make sure `~/.pub-cache/bin` is on your PATH (`dart pub global` prints how if it isn't). To update, run the same command again.
+Make sure `~/.pub-cache/bin` is on your PATH (`dart pub global` prints how if it isn't). To update, run the same command again.
 
 ## Use it in a project
 
 ```bash
 cd your_flutter_app
 flutter_perf init       # perf.yaml, .gitignore, integration_test, push check, /perf, Dart MCP server
+                        # (--no-hook skips the push check, e.g. in a git worktree)
 flutter_perf report     # measure everything, score it, open the report
 flutter_perf budgets    # set size and startup budgets from that run
 flutter_perf baseline   # save that run as perf_baseline.json - commit it
@@ -176,6 +200,7 @@ image_widget:                              # optional
   import: package:my_app/widgets/app_network_image.dart
   url_param: url
 exclude: [lib/legacy/]
+only: [lib/features/home/]                # optional: code checks and fix look only here
 ```
 
 ## Deleting unused assets
@@ -193,7 +218,7 @@ exclude: [lib/legacy/]
 
 ## In CI
 
-`flutter_perf ci` writes `.github/workflows/flutter_perf.yml`. On each pull request it scores the code and APK size on a Linux runner against `perf_baseline.json`, posts `report.md` as a PR comment (updating it on later pushes), uploads `build/flutter_perf/`, and fails when a score dropped. It needs a `FLUTTER_PERF_TOKEN` secret that can read this repo, and any gitignored files the build needs (`.env`) created from secrets in the step it marks.
+`flutter_perf ci` writes `.github/workflows/flutter_perf.yml`. On each pull request it scores the code and APK size on a Linux runner against `perf_baseline.json`, posts `report.md` as a PR comment (updating it on later pushes), uploads `build/flutter_perf/`, and fails when a score dropped. It needs only the gitignored files the build needs (`.env`) created from secrets in the step it marks.
 
 CI runners have no phone, so startup, scroll, memory and leaks stay a local `flutter_perf report` with a phone plugged in.
 

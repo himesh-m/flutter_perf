@@ -32,7 +32,7 @@ class CodeScan {
       final String rel = f.path
           .substring(config.root.length + 1)
           .replaceAll(r'\', '/');
-      if (config.excluded(rel) || rel == widgetFile) continue;
+      if (!config.inScope(rel) || rel == widgetFile) continue;
       final List<PerfItem> found = fixer.plan(f.readAsStringSync());
       if (found.isNotEmpty) items[rel] = found;
     }

@@ -224,6 +224,24 @@ leaks:
       },
     );
 
+    test(
+      'only: limits code checks to those paths but never generated files',
+      () {
+        File(
+          '${dir.path}/perf.yaml',
+        ).writeAsStringSync('only: [lib/features/news/]\n');
+        final PerfConfig config = PerfConfig.load(dir.path);
+        expect(config.inScope('lib/features/news/list.dart'), isTrue);
+        expect(config.inScope('lib/features/home/home.dart'), isFalse);
+        expect(config.inScope('lib/features/news/list.g.dart'), isFalse);
+        File('${dir.path}/perf.yaml').writeAsStringSync('exclude: []\n');
+        expect(
+          PerfConfig.load(dir.path).inScope('lib/features/home/home.dart'),
+          isTrue,
+        );
+      },
+    );
+
     test('the phone test has every placeholder filled in', () {
       final String test = phoneTestFor(
         'package:shop/main.dart',

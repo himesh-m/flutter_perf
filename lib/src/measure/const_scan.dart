@@ -40,7 +40,7 @@ class ConstScan {
       final String path = f[3].startsWith(config.root)
           ? f[3].substring(config.root.length + 1)
           : f[3];
-      if (config.excluded(path)) continue;
+      if (!config.inScope(path)) continue;
       lines.add('$path:${f[4]}: [$missingConstRule] ${f.sublist(7).join('|')}');
     }
     return ConstScan(lines);

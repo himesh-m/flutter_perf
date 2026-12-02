@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>flutter_perf Guide</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one narrow reference column; sections as plain headed blocks, commands in mono. */
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --fg: #1b2230;
+  --muted: #5b6577;
+  --line: #dde2ea;
+  --accent: #0b6bcb;
+  --code-bg: #eef1f6;
+  --tag-bg: #fff3d6;
+  --tag-fg: #7a5200;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #11151c; --surface: #171c25; --fg: #e3e8f0; --muted: #98a2b3;
+    --line: #2a3140; --accent: #5aa9f5; --code-bg: #1f2531;
+    --tag-bg: #3a2e12; --tag-fg: #f2c66b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #11151c; --surface: #171c25; --fg: #e3e8f0; --muted: #98a2b3;
+  --line: #2a3140; --accent: #5aa9f5; --code-bg: #1f2531;
+  --tag-bg: #3a2e12; --tag-fg: #f2c66b; color-scheme: dark;
+}
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--sans);
+  font-size: 15px; line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 48px;
+}
+main { max-width: 760px; margin: 0 auto; display: grid; gap: 28px; }
+h1 { font-size: 26px; margin: 0 0 4px; text-wrap: balance; }
+h2 { font-size: 17px; margin: 0 0 10px; text-wrap: balance; }
+p { margin: 0 0 8px; }
+.lead { color: var(--muted); margin: 0; }
+a { color: var(--accent); }
+code { font-family: var(--mono); font-size: 13px; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+pre { font-family: var(--mono); font-size: 13px; background: var(--code-bg); padding: 12px 14px; border-radius: 6px; margin: 0; overflow-x: auto; line-height: 1.5; }
+pre code { background: none; padding: 0; }
+.wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 7px 10px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+td:first-child { white-space: nowrap; }
+ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+section { min-width: 0; }
+.note { color: var(--muted); font-size: 13px; margin-top: 8px; }
+.tag { display: inline-block; font-size: 11px; font-weight: 600; background: var(--tag-bg); color: var(--tag-fg); padding: 0 6px; border-radius: 4px; white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>flutter_perf</h1>
+    <p class="lead">Scores a Flutter app's size, startup, scrolling, memory, leaks and code out of 100, fixes the common problems, and shows before → after. Works on any Flutter project.</p>
+  </header>
+
+  <section>
+    <h2>Where it is</h2>
+    <div class="wrap"><table>
+      <tr><th>What</th><th>Location</th></tr>
+      <tr><td>Repo (install from here)</td><td><code>github.com/himesh-m/flutter_perf</code> (public)</td></tr>
+      <tr><td>Mirror</td><td><code>github.com/ihimesh7/flutter_perf</code> (public)</td></tr>
+      <tr><td>Local source</td><td><code>~/Documents/GitHub/flutter_perf</code></td></tr>
+      <tr><td>Report output</td><td><code>build/flutter_perf/report.html</code>, <code>report.md</code>, <code>report.json</code>, and timelines in <code>traces/</code>, in your app</td></tr>
+      <tr><td>Settings</td><td><code>perf.yaml</code> in your app (commit it)</td></tr>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Quickest start: one skill in Claude Code</h2>
+    <p>1. Add the skill once per machine:</p>
+<pre><code>mkdir -p ~/.claude/skills/flutter-perf && curl -fsSL https://raw.githubusercontent.com/himesh-m/flutter_perf/main/claude-plugin/skills/flutter-perf/SKILL.md -o ~/.claude/skills/flutter-perf/SKILL.md</code></pre>
+    <p>2. In any Flutter project, in Claude Code:</p>
+<pre><code>/flutter-perf init     # pulls and installs the tool if missing, sets the project up
+/flutter-perf report   # measure everything (phone on USB)
+/flutter-perf fix      # plan, ask, fix, verify, before → after</code></pre>
+    <div class="wrap"><table>
+      <tr><th>Command</th><th>Does</th></tr>
+      <tr><td><code>init</code></td><td>Installs or updates the tool from the repo, runs <code>flutter_perf init</code>, reads the app's first screens and writes the steps that reach its lists and the leak checks, then a quick check</td></tr>
+      <tr><td><code>report</code></td><td>Full measure; sets up first if needed</td></tr>
+      <tr><td><code>quick</code></td><td>Code checks only, no phone</td></tr>
+      <tr><td><code>fix</code></td><td>Measure, plan, ask, fix automatically and by hand, verify, before → after</td></tr>
+      <tr><td><code>clean-assets</code></td><td>Delete unused assets, asking for each</td></tr>
+      <tr><td><code>budgets</code> / <code>baseline</code></td><td>Limits from the last run / save it for later comparisons</td></tr>
+      <tr><td><code>compare &lt;branch&gt;</code></td><td>This branch against another</td></tr>
+      <tr><td><code>devtools</code> / <code>ci</code> / <code>update</code></td><td>Open DevTools / write the PR workflow / reinstall the latest tool</td></tr>
+    </table></div>
+    <p class="note">Needs Flutter on PATH. Plain words work too ("check this app's performance"). As a self-updating plugin instead: <code>/plugin marketplace add himesh-m/flutter_perf</code>, <code>/plugin install flutter-perf@flutter-perf</code>, then <code>/flutter-perf:flutter-perf init</code>.</p>
+  </section>
+
+  <section>
+    <h2>Install by hand (once per machine)</h2>
+<pre><code>dart pub global activate --source git https://github.com/himesh-m/flutter_perf.git</code></pre>
+    <p class="note">Needs <code>~/.pub-cache/bin</code> on PATH. Run the same command to update.</p>
+  </section>
+
+  <section>
+    <h2>Set up a project (once)</h2>
+<pre><code>cd your_flutter_app
+flutter_perf init        # perf.yaml, .gitignore, integration_test, pre-push check,
+                         # /perf skill, Dart MCP server in .mcp.json
+flutter_perf report      # first full run
+flutter_perf budgets     # size, startup, first screen and memory limits from that run
+flutter_perf baseline    # save it as perf_baseline.json, then commit
+flutter_perf ci          # optional: GitHub workflow that scores every PR</code></pre>
+    <p class="note"><code>init --no-hook</code> skips the push check (useful in a git worktree, where hooks are shared by every checkout).</p>
+  </section>
+
+  <section>
+    <h2>Commands</h2>
+    <div class="wrap"><table>
+      <tr><th>Command</th><th>Does</th><th>Time</th></tr>
+      <tr><td><code>report</code></td><td>Everything: code, APK + iOS size with package breakdown, and on a phone: startup, scroll, memory, plus the DevTools-style sections below</td><td>~10 min</td></tr>
+      <tr><td><code>report --quick</code></td><td>Code checks only</td><td>&lt; 1 min</td></tr>
+      <tr><td><code>fix</code></td><td>Plans fixes, applies the automatic ones after a yes, checks analyze + tests, rolls back on failure</td><td>~1 min</td></tr>
+      <tr><td><code>clean-assets</code></td><td>Lists unused assets, deletes only those you approve one by one, restores all if the app breaks</td><td>~1 min</td></tr>
+      <tr><td><code>budgets</code> / <code>baseline</code></td><td>Set limits from the last run / save it to compare later runs with</td><td>seconds</td></tr>
+      <tr><td><code>compare main</code></td><td>Measures <code>main</code> and your branch the same way</td><td>2× a run</td></tr>
+      <tr><td><code>devtools</code></td><td>Runs the app in profile mode on the phone with the report's flavor and entry; press <code>v</code> for DevTools</td><td>until you quit</td></tr>
+      <tr><td><code>ci</code></td><td>Writes <code>.github/workflows/flutter_perf.yml</code> (<code>--overwrite</code> to redo it)</td><td>seconds</td></tr>
+      <tr><td><code>git push</code></td><td>Runs <code>report --quick</code>; blocks the push if a score dropped (<code>FLUTTER_PERF_SKIP=1</code> skips once)</td><td>seconds</td></tr>
+    </table></div>
+    <p class="note">Useful flags: <code>--no-phone</code>, <code>--no-apk</code>, <code>--no-ios</code>, <code>--no-breakdown</code>, <code>--no-trace</code>, <code>--device &lt;id&gt;</code>, <code>--baseline last|none|&lt;file&gt;</code>, <code>--fail-on-drop</code>. <code>flutter_perf &lt;command&gt; --help</code> lists all.</p>
+  </section>
+
+  <section>
+    <h2>DevTools-style sections in the report <span class="tag">checked on iPhone; Android not yet</span></h2>
+    <p>Read straight from the app's VM Service during the phone run, so nobody has to open DevTools.</p>
+    <div class="wrap"><table>
+      <tr><th>Section</th><th>Shows</th><th>Scored</th></tr>
+      <tr><td>First screen</td><td>Time from <code>main()</code> until the first list is on screen with nothing loading</td><td>Yes</td></tr>
+      <tr><td>Startup split</td><td>Engine start → Flutter ready → your <code>main()</code> and first screen → on screen</td><td>No</td></tr>
+      <tr><td>Scroll time</td><td>Per screen: widgets and render objects with the most build, layout and paint time, yours flagged with the file, and how often each ran</td><td>No</td></tr>
+      <tr><td>CPU</td><td>Where CPU time goes at app start and while scrolling each screen; your functions first, with their <code>lib/</code> file</td><td>No</td></tr>
+      <tr><td>Leaks</td><td>Each screen opened and closed 5 times; your classes that gain an instance per close, with their file</td><td>Yes, 25 each</td></tr>
+      <tr><td>Idle rebuilds</td><td>Widgets that rebuild during 2 s with nothing touched (a timer, stream or <code>setState</code>)</td><td>No</td></tr>
+      <tr><td>Network</td><td>Calls by address: count, repeats, failures, median and slowest time, bytes. Dio and <code>package:http</code>; query strings never saved</td><td>No</td></tr>
+      <tr><td>Page transitions</td><td>Frame times while screens open and close</td><td>No</td></tr>
+    </table></div>
+    <p class="note">Timelines for startup and each screen are saved in <code>build/flutter_perf/traces/</code>; open them in <a href="https://ui.perfetto.dev">Perfetto</a>.</p>
+  </section>
+
+  <section>
+    <h2>Fixing with Claude Code</h2>
+    <p>Type <code>/perf</code> in the project (installed by <code>init</code>; the plugin uses it too). Claude measures, shows a plan, waits for your yes, runs <code>fix</code>, fixes the rest by hand (slow functions, leaks, idle rebuilds, repeated calls), verifies, and shows before → after. It asks before deleting any asset and never commits.</p>
+<pre><code>/perf            # full run
+/perf quick      # code only
+/perf startup    # one area: code, size, startup, scroll</code></pre>
+    <p class="note"><code>init</code> also adds Dart's own MCP server (<code>dart mcp-server</code>) to <code>.mcp.json</code>, so Claude can read the running app's widget tree and errors while checking a fix.</p>
+  </section>
+
+  <section>
+    <h2>What it fixes automatically</h2>
+    <ul>
+      <li>Lists that build every row → <code>ListView.builder</code></li>
+      <li>Network images decoded at full size → <code>cacheWidth</code>/<code>cacheHeight</code> at 3× drawn size</li>
+      <li>Widgets that could be <code>const</code> → adds <code>const</code> via <code>dart fix</code></li>
+    </ul>
+    <p class="note">Size, startup, scroll, memory and leaks are reported with a hint each; they need code changes by you or <code>/perf</code>.</p>
+  </section>
+
+  <section>
+    <h2>Flavors</h2>
+    <div class="wrap"><table>
+      <tr><th>Measures</th><th>Uses</th></tr>
+      <tr><td>Code checks</td><td>All of <code>lib/</code>, no flavor</td></tr>
+      <tr><td>App size</td><td><code>app.flavor</code> + <code>app.entry</code> (init picks <code>prod…</code>)</td></tr>
+      <tr><td>Phone runs</td><td><code>app.phone_flavor</code> + <code>phone_entry</code> (init picks <code>dev…</code>, since release builds usually can't be signed for a test phone)</td></tr>
+    </table></div>
+    <p class="note">Nothing to pass on the command line. Use <code>phone_flavor: staging</code> if your phone can install it; it's closest to production.</p>
+  </section>
+
+  <section>
+    <h2>Reaching screens (perf.yaml)</h2>
+<pre><code>scroll:
+  steps:                       # once at start, e.g. a login
+    - type: {Email: perf@example.com, Password: perf1234}
+    - tap: Login
+    - wait: 3
+  screens:                     # optional: several screens; the worst one counts
+    - name: Patients
+    - name: Chat
+      steps: [{back: 1}, {tap: Chat}]
+
+leaks:                         # optional: screens to open and close 5 times
+  - name: Config
+    steps: [{tap: Config}, {back: 1}]
+
+only: [lib/features/home/]     # optional: code checks and fix look only here</code></pre>
+    <p class="note"><code>only:</code> suits a demo or a big app: size, startup, scroll and the asset scan still cover the whole app. A <code>tap</code> matches visible text or an icon button's tooltip (a menu button with none is "Show menu"). Without <code>leaks:</code>, screens whose steps start with <code>back</code> are checked. Test credentials only; <code>perf.yaml</code> is committed.</p>
+  </section>
+
+  <section>
+    <h2>In CI</h2>
+    <ul>
+      <li><code>flutter_perf ci</code> writes a workflow that scores each PR (code + APK size) against <code>perf_baseline.json</code>, posts the scorecard as a PR comment and fails if a score dropped.</li>
+      <li>It pins the Flutter version from <code>.fvmrc</code>, else uses stable.</li>
+      <li>No secrets needed for the tool itself. Gitignored files (<code>.env</code>, keys) go in its "Files the build needs" step, from secrets.</li>
+      <li>CI runners have no phone: startup, scroll, memory and leaks stay a local run with a phone plugged in.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Phone</h2>
+    <ul>
+      <li><strong>Plug in by USB.</strong> A Wi-Fi iPhone is skipped (iOS blocks Flutter from reaching the app over Wi-Fi).</li>
+      <li>iPhone: Developer Mode on, Mac trusted, a signing team, kept unlocked.</li>
+      <li>Android: USB debugging on.</li>
+      <li>Simulators and emulators are skipped; their timings mean nothing.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Scoring</h2>
+    <p>100 at or under budget, down to 0 at twice the budget. Code findings and leaks cost 25 each (missing <code>const</code>: 2). Overall = average of the aspects both runs measured.</p>
+  </section>
+</main>
+
+</body>
+</html>

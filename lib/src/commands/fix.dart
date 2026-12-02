@@ -166,6 +166,13 @@ Future<int> runFix(
   if (consts.isNotEmpty) {
     // After the list rewrites, so the new code gets const too.
     if (await ConstScan.fix(config, shell)) {
+      // dart fix covers all of lib/; put back what perf.yaml leaves out.
+      originals.forEach((String f, String text) {
+        final File file = File('${config.root}/$f');
+        if (!config.inScope(f) && file.readAsStringSync() != text) {
+          file.writeAsStringSync(text);
+        }
+      });
       stdout.writeln('added const in ${consts.length} file(s) with dart fix');
     } else {
       stdout.writeln(

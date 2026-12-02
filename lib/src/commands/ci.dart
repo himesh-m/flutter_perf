@@ -17,10 +17,9 @@ int runCi(String root, {bool overwrite = false}) {
     '''flutter_perf: wrote .github/workflows/flutter_perf.yml
 
 Before it runs:
-  1. Add a repository secret FLUTTER_PERF_TOKEN: a GitHub token that can read the flutter_perf repo.
-  2. If the build needs gitignored files (.env, key.properties), create them from secrets in the
+  1. If the build needs gitignored files (.env, key.properties), create them from secrets in the
      "Files the build needs" step.
-  3. Commit perf_baseline.json (flutter_perf baseline) so each PR is compared with it.''',
+  2. Commit perf_baseline.json (flutter_perf baseline) so each PR is compared with it.''',
   );
   return 0;
 }
@@ -75,10 +74,8 @@ ${flutterVersion == null ? '          channel: stable' : '          flutter-vers
           cache: true
 
       - name: Install flutter_perf
-        env:
-          TOKEN: \${{ secrets.FLUTTER_PERF_TOKEN }}
         run: |
-          dart pub global activate --source git "https://x-access-token:\$TOKEN@github.com/himesh-m/flutter_perf.git"
+          dart pub global activate --source git https://github.com/himesh-m/flutter_perf.git
           echo "\$HOME/.pub-cache/bin" >> "\$GITHUB_PATH"
 
       - name: Files the build needs

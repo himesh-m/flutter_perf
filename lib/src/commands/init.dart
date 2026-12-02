@@ -233,6 +233,11 @@ scroll:
   #   - name: Chat
   #     steps: [{back: 1}, {tap: Chat}]
 
+# Screens to close and reopen 5 times to find what stays alive (a tap matches text or a tooltip).
+# leaks:
+#   - name: Settings
+#     steps: [{tap: Settings}, {back: 1}]
+
 budgets:
   # Sizes in MB - flutter_perf budgets sets them from your first full run.
   # apk_mb:
@@ -258,6 +263,10 @@ ${widget == null ? '''# image_widget:
 
 # Paths under lib/ to skip.
 exclude: []
+
+# Code checks and fix look only here, e.g. one feature for a demo. Size, startup, scroll and
+# the asset scan still cover the whole app.
+# only: [lib/features/home/]
 ''';
 
 Future<void> _installHook(String root, Shell shell) async {
@@ -308,8 +317,11 @@ Future<void> _installHook(String root, Shell shell) async {
   Directory(dir).createSync(recursive: true);
   hook.writeAsStringSync('${lines.join('\n')}\n');
   await shell.run('chmod', <String>['+x', hook.path]);
+  // In a git worktree the hooks folder is the main repository's, outside root.
   stdout.writeln(
-    'flutter_perf: push check added to ${hook.path.substring(root.length + 1)}',
+    hook.path.startsWith('$root/')
+        ? 'flutter_perf: push check added to ${hook.path.substring(root.length + 1)}'
+        : 'flutter_perf: push check added to ${hook.path} (shared by every checkout of this repo)',
   );
 }
 

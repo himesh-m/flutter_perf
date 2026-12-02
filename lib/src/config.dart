@@ -17,6 +17,7 @@ class PerfConfig {
     this.budgets = const <String, num>{},
     this.imageWidget,
     this.exclude = const <String>[],
+    this.only = const <String>[],
     this.typesRequired = true,
   });
 
@@ -75,6 +76,7 @@ class PerfConfig {
                   : _strings(image['params']),
             ),
       exclude: <String>['lib/generated/', ..._strings(yaml['exclude'])],
+      only: _strings(yaml['only']),
       typesRequired: _specifiesTypes(root),
     );
   }
@@ -128,6 +130,9 @@ class PerfConfig {
   final ImageWidget? imageWidget;
   final List<String> exclude;
 
+  /// When set, code checks and fix look only under these paths (say, one feature for a demo).
+  final List<String> only;
+
   /// analysis_options.yaml turns on always_specify_types.
   final bool typesRequired;
 
@@ -150,6 +155,17 @@ class PerfConfig {
   /// The import for the phone entry, as the scroll test imports the app.
   String get entryImport =>
       'package:$package/${(phoneEntry ?? entry).replaceFirst('lib/', '')}';
+
+  /// Whether code checks and fix cover this file. Asset scans read every file regardless,
+  /// so an asset used outside [only] is never called unused.
+  bool inScope(String relativePath) =>
+      !excluded(relativePath) &&
+      (only.isEmpty ||
+          only.any(
+            (String o) => relativePath.startsWith(
+              o.replaceAll('**', '').replaceAll('*', ''),
+            ),
+          ));
 
   bool excluded(String relativePath) =>
       exclude.any(

@@ -1,0 +1,14 @@
+{
+  "name": "flutter-perf",
+  "description": "flutter_perf for Claude Code: measure and fix Flutter app performance.",
+  "owner": {
+    "name": "Himesh Mistry"
+  },
+  "plugins": [
+    {
+      "name": "flutter-perf",
+      "source": "./claude-plugin",
+      "description": "Score any Flutter app's size, startup, scrolling, memory, leaks and code out of 100, fix what it finds, and show before vs after."
+    }
+  ]
+}
