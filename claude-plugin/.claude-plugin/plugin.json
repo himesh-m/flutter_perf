@@ -1,6 +1,6 @@
 {
   "name": "flutter-perf",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Installs and runs flutter_perf: score any Flutter app's size, startup, scrolling, memory, leaks and code out of 100, fix what it finds, and show before vs after.",
   "author": {
     "name": "Himesh Mistry"
