@@ -227,17 +227,19 @@ scroll:
   #   - tap: Login                                          # any text on screen
   #   - tap_if: Not now                                     # only if it shows (a popup)
   #   - wait: 2                                             # seconds, e.g. for data to load
-  # Screens to scroll, each reached by its steps from where the last one ended. Without
-  # this, the screen the steps above end on is scrolled.
+  # Lists to scroll: your 2-4 longest, most-used ones (feed, search, chat). Each is reached
+  # by its steps from where the last one ended; the worst one sets the score. Without this,
+  # the screen the steps above end on is scrolled. Or ask Claude: "also test the Orders list".
   # screens:
-  #   - name: Patients
-  #   - name: Chat
-  #     steps: [{back: 1}, {tap: Chat}]
+  #   - name: Home
+  #   - name: Orders
+  #     steps: [{tap: Orders}, {wait: 2}]
 
-# Screens to close and reopen 5 times to find what stays alive (a tap matches text or a tooltip).
+# Screens opened and closed often (details pages, chat, settings): each is closed and reopened
+# 5 times to find what stays alive. A tap matches text or a tooltip; tap_if taps only if shown.
 # leaks:
-#   - name: Settings
-#     steps: [{tap: Settings}, {back: 1}]
+#   - name: Order details
+#     steps: [{tap: Order #1}, {back: 1}]
 
 budgets:
   # Sizes in MB - flutter_perf budgets sets them from your first full run.

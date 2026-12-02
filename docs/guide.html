@@ -71,10 +71,9 @@ section { min-width: 0; }
     <h2>Where it is</h2>
     <div class="wrap"><table>
       <tr><th>What</th><th>Location</th></tr>
-      <tr><td>Repo (install from here)</td><td><code>github.com/himesh-m/flutter_perf</code> (public)</td></tr>
-      <tr><td>Mirror</td><td><code>github.com/ihimesh7/flutter_perf</code> (public)</td></tr>
-      <tr><td>Local source</td><td><code>~/Documents/GitHub/flutter_perf</code></td></tr>
-      <tr><td>Report output</td><td><code>build/flutter_perf/report.html</code>, <code>report.md</code>, <code>report.json</code>, and timelines in <code>traces/</code>, in your app</td></tr>
+      <tr><td>Repo</td><td><a href="https://github.com/himesh-m/flutter_perf"><code>github.com/himesh-m/flutter_perf</code></a></td></tr>
+      <tr><td>This guide</td><td><a href="https://himesh-m.github.io/flutter_perf/guide.html"><code>himesh-m.github.io/flutter_perf/guide.html</code></a></td></tr>
+            <tr><td>Report output</td><td><code>build/flutter_perf/report.html</code>, <code>report.md</code>, <code>report.json</code>, and timelines in <code>traces/</code>, in your app</td></tr>
       <tr><td>Settings</td><td><code>perf.yaml</code> in your app (commit it)</td></tr>
     </table></div>
   </section>
@@ -116,6 +115,79 @@ flutter_perf budgets     # size, startup, first screen and memory limits from th
 flutter_perf baseline    # save it as perf_baseline.json, then commit
 flutter_perf ci          # optional: GitHub workflow that scores every PR</code></pre>
     <p class="note"><code>init --no-hook</code> skips the push check (useful in a git worktree, where hooks are shared by every checkout).</p>
+  </section>
+
+  <section>
+    <h2>Choosing what to test</h2>
+    <p>Startup, size, code checks and network always cover the whole app. Screens are tested only when <code>perf.yaml</code> lists them, and where you list one decides what it's tested for:</p>
+    <div class="wrap"><table>
+      <tr><th>To test</th><th>List it under</th><th>Pick</th></tr>
+      <tr><td>Scrolling</td><td><code>scroll.screens</code></td><td>Your longest, most-used lists: a feed, search results, chat, a catalog. Each is scrolled; the worst one sets the score.</td></tr>
+      <tr><td>Leaks</td><td><code>leaks</code></td><td>Screens users open and close a lot: details pages, chat threads, settings, anything with a controller, stream or timer. Each is opened and closed 5 times.</td></tr>
+      <tr><td>Code checks</td><td><code>only</code> (optional)</td><td>One feature folder, for a big app or a demo. Without it, all of <code>lib/</code>.</td></tr>
+    </table></div>
+    <p>Easiest: say it to Claude. "Also test the Orders and Chat lists, and check Order details and Settings for leaks." It reads your code, writes the steps, and shows the change before running. <code>/flutter-perf:init</code> suggests screens the same way and asks before saving.</p>
+<pre><code>scroll:
+  steps:                       # once, from launch: past login or welcome
+    - tap_if: Skip             # only if it shows (a welcome page, a popup)
+    - type: {Email: perf@example.com, Password: perf1234}
+    - tap: Log in
+    - wait: 3
+  screens:
+    - name: Home               # no steps = where the setup ended
+    - name: Orders
+      steps: [{tap: Orders}, {wait: 2}]
+    - name: Chat
+      steps: [{back: 1}, {tap: Chat}]
+
+leaks:
+  - name: Order details
+    steps: [{tap: Order #1}, {back: 1}]
+  - name: Settings
+    steps: [{tap: Show menu}, {tap: Settings}, {back: 1}]
+
+only: [lib/features/orders/]   # optional</code></pre>
+    <div class="wrap"><table>
+      <tr><th>Step</th><th>Does</th></tr>
+      <tr><td><code>tap</code></td><td>Taps visible text, or an icon button's tooltip (a menu button with none is "Show menu")</td></tr>
+      <tr><td><code>tap_if</code></td><td>Taps only if the text is on screen, else moves on</td></tr>
+      <tr><td><code>type</code></td><td>Types into a field found by its label or hint</td></tr>
+      <tr><td><code>wait</code></td><td>Waits seconds, e.g. for data to load</td></tr>
+      <tr><td><code>back</code></td><td>Presses the system back button</td></tr>
+    </table></div>
+    <p class="note">Each screen's steps start where the previous one ended. Use a test account only: <code>perf.yaml</code> is committed. A screen behind an icon with no text and no tooltip can't be reached; give the icon a tooltip (good for accessibility too).</p>
+  </section>
+
+  <section>
+    <h2>Getting the most out of it</h2>
+    <ul>
+      <li><strong>Start a project:</strong> <code>init</code> → <code>report</code> with a phone → <code>budgets</code> → <code>baseline</code>, then commit <code>perf.yaml</code> and <code>perf_baseline.json</code>. Every later run shows the change against that baseline.</li>
+      <li><strong>While building a feature:</strong> <code>/flutter-perf:quick</code> takes under a minute and needs no phone. The push check runs it for you.</li>
+      <li><strong>Before a release or a big PR:</strong> <code>/flutter-perf:report</code> on a phone, then <code>/flutter-perf:fix</code>. <code>compare main</code> shows what your branch changed.</li>
+      <li><strong>Keep it from slipping:</strong> <code>/flutter-perf:ci</code> scores every pull request and comments the scorecard on it.</li>
+      <li><strong>Measure where users are:</strong> use a mid-range or older phone if you have one, keep it unlocked, plugged in by USB. Startup and jank on a flagship hide problems.</li>
+      <li><strong>Pick the right build:</strong> <code>phone_flavor: staging</code> when your phone can install it: it's closest to production.</li>
+      <li><strong>Cover what users do most:</strong> 2-4 main lists under <code>scroll.screens</code>, 2-3 often-opened screens under <code>leaks</code>. More screens mean a longer run.</li>
+      <li><strong>Big app:</strong> fix one feature at a time with <code>only:</code>, so each change stays small and reviewable.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>What to do with each finding</h2>
+    <div class="wrap"><table>
+      <tr><th>The report shows</th><th>Usually means</th><th>Do</th></tr>
+      <tr><td>Lists that build every row</td><td>A <code>Column</code> or <code>ListView(children:)</code> over a long list</td><td><code>fix</code> rewrites it to <code>ListView.builder</code></td></tr>
+      <tr><td>Images decoded at full size</td><td>A large photo drawn small</td><td><code>fix</code> adds <code>cacheWidth</code>/<code>cacheHeight</code></td></tr>
+      <tr><td>Slow startup or first screen</td><td>Work before the first frame, a splash delay, data loaded one call after another</td><td>Defer SDK setup, load in parallel, show cached data first</td></tr>
+      <tr><td>Your function high in CPU</td><td>Parsing, formatting or sorting in <code>build()</code> or on scroll</td><td>Move it to the cubit or an isolate; compute once</td></tr>
+      <tr><td>Janky scroll, a widget high in "Scroll time"</td><td>A heavy row widget, shadows, clips, big images</td><td>Make rows lighter, <code>const</code>, <code>RepaintBoundary</code></td></tr>
+      <tr><td>A class in Leaks</td><td>An undisposed controller, subscription or timer; a global list</td><td>Dispose or cancel it in <code>dispose()</code>/<code>close()</code></td></tr>
+      <tr><td>Rebuilds while idle</td><td>A timer, stream or animation that never stops</td><td>Stop it when off screen, or rebuild a smaller widget</td></tr>
+      <tr><td>Network repeats</td><td>The same call made again (a token check, a list refetched)</td><td>Cache it or call it once</td></tr>
+      <tr><td>Network failures</td><td>A broken address or a missing file</td><td>Fix the address, or handle the error</td></tr>
+      <tr><td>A janky page transition</td><td>Heavy work while the next screen opens</td><td>Load after the animation, or show a placeholder</td></tr>
+    </table></div>
+    <p class="note"><code>/flutter-perf:fix</code> works through these for you: it plans, asks, fixes, checks analyze and tests, and measures again.</p>
   </section>
 
   <section>
@@ -180,27 +252,6 @@ flutter_perf ci          # optional: GitHub workflow that scores every PR</code>
       <tr><td>Phone runs</td><td><code>app.phone_flavor</code> + <code>phone_entry</code> (init picks <code>dev…</code>, since release builds usually can't be signed for a test phone)</td></tr>
     </table></div>
     <p class="note">Nothing to pass on the command line. Use <code>phone_flavor: staging</code> if your phone can install it; it's closest to production.</p>
-  </section>
-
-  <section>
-    <h2>Reaching screens (perf.yaml)</h2>
-<pre><code>scroll:
-  steps:                       # once at start, e.g. a login
-    - type: {Email: perf@example.com, Password: perf1234}
-    - tap: Login
-    - tap_if: Not now          # only if it shows (a popup, a welcome page)
-    - wait: 3
-  screens:                     # optional: several screens; the worst one counts
-    - name: Patients
-    - name: Chat
-      steps: [{back: 1}, {tap: Chat}]
-
-leaks:                         # optional: screens to open and close 5 times
-  - name: Config
-    steps: [{tap: Config}, {back: 1}]
-
-only: [lib/features/home/]     # optional: code checks and fix look only here</code></pre>
-    <p class="note"><code>only:</code> suits a demo or a big app: size, startup, scroll and the asset scan still cover the whole app. A <code>tap</code> matches visible text or an icon button's tooltip (a menu button with none is "Show menu"). Without <code>leaks:</code>, screens whose steps start with <code>back</code> are checked. Test credentials only; <code>perf.yaml</code> is committed.</p>
   </section>
 
   <section>

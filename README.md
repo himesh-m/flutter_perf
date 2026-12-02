@@ -14,7 +14,7 @@
 | Code: images decoded at full size | 1        | 0       | −1     | 75 → 100  | ≤ 0      |
 ```
 
-**Guide:** [`docs/guide.html`](docs/guide.html) is a one-page overview - what it measures, setup, commands, CI. Open it in a browser after cloning.
+**Guide:** https://himesh-m.github.io/flutter_perf/guide.html - one page: setup, choosing screens, commands, what each finding means.
 
 ## Quickest start: Claude Code
 
@@ -83,6 +83,40 @@ Then, any time:
 Every run writes `build/flutter_perf/report.html`, `report.md` and `report.json`, and saves a copy in `.flutter_perf/history/` for the trend chart.
 
 Common options: `--device <id>`, `--no-phone`, `--no-apk`, `--no-ios`, `--no-breakdown`, `--no-trace`, `--baseline last|none|<file>`, `--no-open`. `flutter_perf <command> --help` lists them all.
+
+## Choosing what to test
+
+Startup, size, code checks and network always cover the whole app. Screens are tested only when `perf.yaml` lists them, and where you list one decides what it's tested for:
+
+| To test | List it under | Pick |
+|---|---|---|
+| Scrolling | `scroll.screens` | Your longest, most-used lists: a feed, search results, chat, a catalog. The worst one sets the score. |
+| Leaks | `leaks` | Screens opened and closed a lot: details pages, chat threads, settings, anything with a controller, stream or timer. |
+| Code checks | `only` (optional) | One feature folder, for a big app or a demo. Without it, all of `lib/`. |
+
+Easiest is to tell Claude: *"also test the Orders and Chat lists, and check Order details and Settings for leaks"*. It reads your code, writes the steps, and shows the change before running. `/flutter-perf:init` suggests screens the same way and asks before saving. The [`perf.yaml`](#perfyaml) section has the step syntax.
+
+## Getting the most out of it
+
+- **Start a project:** `init` → `report` with a phone → `budgets` → `baseline`, then commit `perf.yaml` and `perf_baseline.json`. Later runs show the change against it.
+- **While building:** `/flutter-perf:quick` (under a minute, no phone). The push check runs it for you.
+- **Before a release or big PR:** `/flutter-perf:report` on a phone, then `/flutter-perf:fix`. `compare main` shows what your branch changed.
+- **Keep it from slipping:** `/flutter-perf:ci` scores every pull request.
+- **Measure where users are:** a mid-range or older phone if you have one, unlocked, on USB.
+- **Closest to production:** `phone_flavor: staging` when your phone can install it.
+- **Cover what users do most:** 2-4 main lists, 2-3 often-opened screens for leaks. More screens, longer run.
+- **Big app:** one feature at a time with `only:`, so each fix stays small.
+
+| The report shows | Usually means | Do |
+|---|---|---|
+| Lists that build every row | `Column` / `ListView(children:)` over a long list | `fix` rewrites it to `ListView.builder` |
+| Images decoded at full size | A large photo drawn small | `fix` adds `cacheWidth`/`cacheHeight` |
+| Slow startup or first screen | Work before the first frame, splash delays, calls one after another | Defer SDK setup, load in parallel, show cached data |
+| Your function high in CPU | Parsing, formatting or sorting in `build()` or on scroll | Move it to the cubit or an isolate; compute once |
+| A class in Leaks | Undisposed controller, subscription or timer; a global list | Dispose or cancel it |
+| Rebuilds while idle | A timer, stream or animation that never stops | Stop it off screen, or rebuild a smaller widget |
+| Network repeats / failures | The same call again / a broken address | Cache or call once / fix the address |
+| Janky page transition | Heavy work while the screen opens | Load after the animation, show a placeholder |
 
 ## With Claude Code: `/perf`
 

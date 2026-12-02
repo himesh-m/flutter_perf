@@ -54,14 +54,27 @@ home, splash, welcome or login pages) and fill in `perf.yaml`:
   welcome page a signed-in app skips, a popup): it taps when the text is there and moves on
   when it isn't. Prefer a guest or demo path; if a login is required, ask the
   user for a **test** account (perf.yaml is committed - never a real password).
-- `scroll.screens` (optional) - other lists, each with steps from where the last ended.
-- `leaks:` - 1-3 screens the user opens and closes often (settings, a detail page), as
-  `[{tap: <text or tooltip>}, {back: 1}]`.
+- `scroll.screens` - the 2-4 longest, most-used lists (feed, search, chat, catalog), each
+  with steps from where the last one ended. The worst one sets the score.
+- `leaks:` - 2-3 screens opened and closed often (details pages, chat threads, settings,
+  anything holding a controller, stream or timer), as `[{tap: <text or tooltip>}, {back: 1}]`.
 - `only:` - only when the user wants one feature (a demo, a big app): the `lib/` folder whose
   code checks and fixes count. Size, startup, scroll and the asset scan still cover the whole
   app.
 - Flavors: `init` picks `app.flavor`/`entry` for size and `phone_flavor`/`phone_entry` for the
   phone; check they exist and the phone one can be installed (usually dev or staging).
+
+**Propose, then ask.** Find the candidates in the code (tabs, routes, `ListView`/`SliverList`
+screens, detail pages pushed from a list, screens with controllers or subscriptions). Show a
+short table - screen, why it matters, scroll or leaks, the steps to reach it - and let the
+user pick (AskUserQuestion with multi-select when available). Write only what they chose.
+
+**Plain requests change the list too**: "also test the Orders list", "check Order details for
+leaks", "only the checkout feature" → find the screen in the code, add it under
+`scroll.screens`, `leaks` or `only`, show the diff, then run.
+
+A screen reachable only through an icon with no text and no tooltip can't be tapped - suggest
+giving that icon a `tooltip` (it helps screen readers too) rather than skipping the screen.
 
 Show the user the `perf.yaml` changes. For `init`, finish with `flutter_perf report --quick --no-open`, give the score, and say what to run next (`/flutter-perf report` with a phone on USB, then `/flutter-perf fix`).
 
