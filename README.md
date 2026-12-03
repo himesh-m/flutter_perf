@@ -30,6 +30,7 @@ Then, in any Flutter project:
 | Command | Does |
 |---|---|
 | `/flutter-perf:init` | Installs the tool if missing, sets the project up, writes the steps that reach its lists and the leak checks, quick check |
+| `/flutter-perf:screens` | Find the app's screens on the phone, pick which to test, save them in `perf.yaml` |
 | `/flutter-perf:report` | Measure everything (phone on USB for startup, scroll, memory, leaks, CPU, network) |
 | `/flutter-perf:quick` | Code checks only, no phone |
 | `/flutter-perf:fix` | Plan, ask, fix automatically and by hand, verify, before -> after |
@@ -94,11 +95,23 @@ Startup, size, code checks and network always cover the whole app. Screens are t
 | Leaks | `leaks` | Screens opened and closed a lot: details pages, chat threads, settings, anything with a controller, stream or timer. |
 | Code checks | `only` (optional) | One feature folder, for a big app or a demo. Without it, all of `lib/`. |
 
-Easiest is to tell Claude: *"also test the Orders and Chat lists, and check Order details and Settings for leaks"*. It reads your code, writes the steps, and shows the change before running. `/flutter-perf:init` suggests screens the same way and asks before saving. The [`perf.yaml`](#perfyaml) section has the step syntax.
+**Let it find them.** With a phone on USB, `flutter_perf screens` (or `/flutter-perf:screens`) taps through the app from where your setup steps end, two taps deep, and lists every screen it reached, what it can test there and how it got there. Everything is ticked; leave out what you don't want and it writes the rest into `perf.yaml` (the old one is kept in `build/flutter_perf/`). `--skip 3,5`, `--use 1,2` and `--yes` choose without asking; `--again` looks again after the app changes.
+
+It is careful with your app:
+
+- **Never buys, changes data, posts or signs out:** skips any button whose text or tooltip has a word like pay, buy, subscribe, delete, remove, send, post, share, like, follow, save, add, confirm or sign out. Add your own with `explore: never_tap: [...]`.
+- **Never types or toggles:** text fields, switches, checkboxes, sliders and radios are left alone.
+- **Never leaves the app:** skips terms, privacy, help, website and social links; if a tap still opens another app, it stops.
+- **One row per list**, **2 taps deep, 25 screens, 10 minutes** (`explore: depth:` / `max_screens:` / `minutes:`).
+- **Shows what it skipped and why, writes nothing until you choose,** and backs up `perf.yaml` (to `build/flutter_perf_screens/`). Screens and leak checks you wrote by hand stay.
+
+Use a test account in the setup steps: opening screens can still make the app itself call its server (a sign-in, a view count, a saved setting), and every restart signs in again. Buttons with no text and no tooltip can't be tapped; it counts them, and a tooltip fixes it (screen readers need one too).
+
+Or tell Claude: *"also test the Orders and Chat lists, and check Order details and Settings for leaks"*. It reads your code, writes the steps, and shows the change before running. `/flutter-perf:init` suggests screens the same way and asks before saving. The [`perf.yaml`](#perfyaml) section has the step syntax.
 
 ## Getting the most out of it
 
-- **Start a project:** `init` → `report` with a phone → `budgets` → `baseline`, then commit `perf.yaml` and `perf_baseline.json`. Later runs show the change against it.
+- **Start a project:** `init` → `screens` → `report` with a phone → `budgets` → `baseline`, then commit `perf.yaml` and `perf_baseline.json`. Later runs show the change against it.
 - **While building:** `/flutter-perf:quick` (under a minute, no phone). The push check runs it for you.
 - **Before a release or big PR:** `/flutter-perf:report` on a phone, then `/flutter-perf:fix`. `compare main` shows what your branch changed.
 - **Keep it from slipping:** `/flutter-perf:ci` scores every pull request.
@@ -188,6 +201,7 @@ To dig into one screen by hand, run `flutter_perf devtools` and press `v`.
 - **One app, two builds:** startup builds the app once and launches it 5 times; scroll, memory and the benchmark run from one test build. Both use the same flavor, so the phone ends up with one app.
 - **iPhone:** Developer Mode on, the Mac trusted, a signing team Xcode can use. Keep it unlocked. Release flavors often can't be signed for a test phone, so `init` points phone runs at your dev flavor (`phone_flavor`). A Wi-Fi-connected iPhone is skipped, since iOS blocks Flutter from reaching the app unless it has Local Network access; pass `--device <id>` to try anyway.
 - **Android:** USB debugging on.
+- **Your app and its data stay.** The test build installs over the app and is left installed, so a sign-in you make by hand on the phone is still there for the next run.
 - The scroll test runs your real `main()`. If the first screen has no list, set `scroll.steps` in `perf.yaml` to get to one: `type` into fields (found by label or hint), `tap` texts, `wait` for data. A login works this way; use test credentials only, since `perf.yaml` is committed. The older `scroll.tap: [A, B]` still works. Your `.env` files and config are used as they are.
 
 ## What `fix` changes
@@ -222,10 +236,16 @@ scroll:
     - name: Shop
     - name: Orders
       steps: [{back: 1}, {tap: Orders}]    # back = the system back button
+    - name: Order details
+      steps: [{restart: true}, {tap: Orders}, {tap_row: 1}]   # start over; first row of the list
 leaks:                                     # optional: steps that close and reopen a screen
   - name: Settings
     steps: [{tap: Settings}, {back: 1}]    # tap matches text, or an icon button's tooltip
 # Without leaks:, every screen whose steps start with back is checked.
+explore:                                   # optional: flutter_perf screens
+  never_tap: [Launch, Go live]             # words to add to the built-in never-tap list
+  depth: 2                                 # taps deep
+  max_screens: 25
 budgets:
   apk_mb: 25.8                             # set by flutter_perf budgets
   ios_app_mb: 32.1

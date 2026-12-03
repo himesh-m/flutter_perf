@@ -1,4 +1,5 @@
 import 'package:flutter_perf/src/config.dart';
+import 'package:flutter_perf/src/templates/explore_code.dart';
 
 /// The one test a phone run installs: perf.yaml's setup steps, then every screen
 /// (scroll and memory), then, if [benchmark], the fix benchmark.
@@ -12,7 +13,19 @@ String phoneTestFor(
   String package = 'app',
   List<ScrollScreen> leaks = const <ScrollScreen>[],
   String libDir = '',
-}) => phoneTest
+  bool explore = false,
+  int exploreDepth = 2,
+  int exploreMax = 25,
+  int exploreMinutes = 10,
+  List<String> neverTap = const <String>[],
+  Iterable<String> appWidgets = const <String>[],
+}) => '$phoneTest$exploreCode'
+    .replaceAll('__EXPLORE__', '$explore')
+    .replaceAll('__EXPLORE_DEPTH__', '$exploreDepth')
+    .replaceAll('__EXPLORE_MAX__', '$exploreMax')
+    .replaceAll('__EXPLORE_MINUTES__', '$exploreMinutes')
+    .replaceAll('__NEVER_TAP__', neverTap.map(dartString).join(', '))
+    .replaceAll('__APP_WIDGETS__', appWidgets.map(dartString).join(', '))
     .replaceAll(
       '__CALL_MAIN__',
       // `void main() async` can't be awaited by type, but still returns a Future at run time.
@@ -109,6 +122,16 @@ const String _package = '__PACKAGE__';
 // Profile builds name the app's files by their path on the Mac, not package:.
 const String _libDir = __LIB_DIR__;
 const int _rows = 1000;
+const List<List<String>> _setup = <List<String>>[__SETUP__];
+// flutter_perf screens: tap through the app to find its screens instead of measuring.
+const bool _exploreMode = __EXPLORE__;
+const int _exploreDepth = __EXPLORE_DEPTH__;
+const int _exploreMax = __EXPLORE_MAX__;
+const int _exploreMinutes = __EXPLORE_MINUTES__;
+const List<String> _neverTap = <String>[__NEVER_TAP__];
+const Set<String> _appWidgets = <String>{__APP_WIDGETS__};
+// The app's root widget, kept so a `restart` step can rebuild it fresh.
+Widget? _app;
 
 void main() {
   final IntegrationTestWidgetsFlutterBinding binding =
@@ -136,13 +159,20 @@ void main() {
     progress('app started');
     if (_firstScreen) report('first_screen_ms', await _firstScreenMs(tester, sinceMain));
     await _settle(tester);
-    for (final List<String> step in <List<String>>[__SETUP__]) {
+    _app = _rootWidget(tester);
+    for (final List<String> step in _setup) {
       progress('setup step: ${step[0]} ${step[1]}');
       final String? error = await _step(tester, step[0], step[1], step[2]);
       if (error != null) {
         report('scroll_error', error);
         return;
       }
+    }
+    if (_exploreMode) {
+      progress('exploring the app');
+      // Saved as it goes, so an error in the app part-way still leaves what was found.
+      report('explore', await _exploreApp(tester, progress, (Map<String, Object> m) => report('explore', m)));
+      return;
     }
     progress('CPU samples for app start');
     if (v != null && appStart != null) report('cpu_start', await v.hot(appStart));
@@ -237,7 +267,7 @@ void main() {
         report('http_error', '$e');
       }
     }
-  }, timeout: const Timeout(Duration(minutes: 12)));
+  }, timeout: const Timeout(Duration(minutes: _exploreMode ? _exploreMinutes + 4 : 12)));
 
   final Map<String, Object?> results = <String, Object?>{};
 
@@ -380,8 +410,16 @@ Future<Map<String, Object>> _leakCheck(
   _Vm v,
   int l,
 ) async {
+  // A restart step puts the app at its start once; the cycles repeat only the rest.
+  for (final List<String> step in _leakSteps[l]) {
+    if (step[0] != 'restart') continue;
+    if (await _step(tester, step[0], step[1], step[2]) case final String e) {
+      return <String, Object>{'error': e};
+    }
+  }
   Future<String?> cycle() async {
     for (final List<String> step in _leakSteps[l]) {
+      if (step[0] == 'restart') continue;
       final String? error = await _step(tester, step[0], step[1], step[2]);
       if (error != null) return error;
     }
@@ -585,11 +623,35 @@ Future<String?> _step(WidgetTester tester, String kind, String target, String va
         await _settle(tester);
       }
       return null;
+    case 'restart':
+      final Widget? root = _app;
+      if (root == null) return 'the app could not be restarted';
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      await tester.pumpWidget(root);
+      await _settle(tester);
+      for (final List<String> step in _setup) {
+        final String? error = await _step(tester, step[0], step[1], step[2]);
+        if (error != null) return error;
+      }
+      return null;
+    case 'tap_row':
+      final Finder? list = _biggestList(tester);
+      if (list == null) return 'no list on screen to tap a row of';
+      final Finder rows = find
+          .descendant(of: list, matching: find.byWidgetPredicate(_isTappable))
+          .hitTestable();
+      final int n = int.tryParse(value) ?? 1;
+      if (rows.evaluate().length < n) return 'the list on screen has no row $n to tap';
+      await tester.tap(rows.at(n - 1));
+      await _settle(tester);
+      return null;
     case 'wait':
       await tester.pump(Duration(milliseconds: (double.parse(value) * 1000).round()));
       await _settle(tester);
       return null;
     case 'type':
+    case 'type_if':
       Finder field = find.byWidgetPredicate(
         (Widget w) =>
             w is TextField &&
@@ -598,7 +660,9 @@ Future<String?> _step(WidgetTester tester, String kind, String target, String va
       if (field.evaluate().isEmpty) {
         field = find.ancestor(of: find.text(target), matching: find.byType(TextField));
       }
-      if (field.evaluate().isEmpty) return 'no text field labelled "$target" to type into';
+      if (field.evaluate().isEmpty) {
+        return kind == 'type_if' ? null : 'no text field labelled "$target" to type into';
+      }
       await tester.enterText(field.first, value);
       await tester.pump();
       FocusManager.instance.primaryFocus?.unfocus();
@@ -611,18 +675,25 @@ Future<String?> _step(WidgetTester tester, String kind, String target, String va
       if (text.evaluate().isEmpty) {
         return kind == 'tap_if' ? null : 'nothing on screen says "$target" to tap';
       }
-      // The same text can be a title and a button; tap the one inside something tappable.
+      // The same text can be a title and a button, and a whole page can sit in a tap-to-close-
+      // keyboard GestureDetector: tap the text whose tappable wrapper is closest - the button.
       Finder hit = text.first;
-      for (int i = 0; i < text.evaluate().length; i++) {
-        final Finder tappable = find.ancestor(
-          of: text.at(i),
-          matching: find.byWidgetPredicate(
-            (Widget w) => w is InkResponse || w is CupertinoButton,
-          ),
-        );
-        if (tappable.evaluate().isNotEmpty) {
+      int closest = 1 << 30;
+      final List<Element> all = text.evaluate().toList();
+      for (int i = 0; i < all.length; i++) {
+        int depth = 0;
+        int found = -1;
+        all[i].visitAncestorElements((Element a) {
+          depth++;
+          if (_isTappable(a.widget)) {
+            found = depth;
+            return false;
+          }
+          return true;
+        });
+        if (found >= 0 && found < closest) {
+          closest = found;
           hit = text.at(i);
-          break;
         }
       }
       await tester.ensureVisible(hit);

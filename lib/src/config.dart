@@ -19,6 +19,10 @@ class PerfConfig {
     this.exclude = const <String>[],
     this.only = const <String>[],
     this.typesRequired = true,
+    this.neverTap = defaultNeverTap,
+    this.exploreDepth = 2,
+    this.exploreMax = 25,
+    this.exploreMinutes = 10,
   });
 
   /// Reads `<root>/perf.yaml`; a project without one gets the defaults.
@@ -78,8 +82,142 @@ class PerfConfig {
       exclude: <String>['lib/generated/', ..._strings(yaml['exclude'])],
       only: _strings(yaml['only']),
       typesRequired: _specifiesTypes(root),
+      neverTap: <String>{
+        ...defaultNeverTap,
+        for (final String w in _strings(_map(yaml['explore'])['never_tap']))
+          w.toLowerCase().trim(),
+      }.toList(),
+      exploreDepth: switch (_map(yaml['explore'])['depth']) {
+        final int d when d > 0 && d <= 4 => d,
+        _ => 2,
+      },
+      exploreMax: switch (_map(yaml['explore'])['max_screens']) {
+        final int m when m > 0 => m,
+        _ => 25,
+      },
+      exploreMinutes: switch (_map(yaml['explore'])['minutes']) {
+        final int m when m > 0 && m <= 20 => m,
+        _ => 10,
+      },
     );
   }
+
+  /// Words that keep `flutter_perf screens` from tapping a button: anything that buys, changes
+  /// data, posts, signs out, leaves the app or answers a prompt. perf.yaml's
+  /// `explore.never_tap` adds to these.
+  static const List<String> defaultNeverTap = <String>[
+    'pay',
+    'buy',
+    'purchase',
+    'checkout',
+    'check out',
+    'place order',
+    'order now',
+    'subscribe',
+    'upgrade',
+    'pro',
+    'premium',
+    'trial',
+    'donate',
+    'tip',
+    'transfer',
+    'withdraw',
+    'deposit',
+    'redeem',
+    'delete',
+    'remove',
+    'clear',
+    'reset',
+    'erase',
+    'deactivate',
+    'close account',
+    'sign out',
+    'sign up',
+    'signup',
+    'register',
+    'create account',
+    'continue with',
+    'sign in with',
+    'log in with',
+    'forgot',
+    'signout',
+    'log out',
+    'logout',
+    'send',
+    'post',
+    'submit',
+    'publish',
+    'share',
+    'report',
+    'block',
+    'unblock',
+    'follow',
+    'unfollow',
+    'like',
+    'unlike',
+    'favorite',
+    'favourite',
+    'bookmark',
+    'save',
+    'add',
+    'call',
+    'dial',
+    'email',
+    'sms',
+    'invite',
+    'rate',
+    'review',
+    'vote',
+    'confirm',
+    'accept',
+    'decline',
+    'approve',
+    'reject',
+    'apply',
+    'book',
+    'reserve',
+    'upload',
+    'download',
+    'install',
+    'update',
+    'allow',
+    'deny',
+    'camera',
+    'photo',
+    'gallery',
+    'record',
+    'location',
+    'terms',
+    'privacy',
+    'policy',
+    'website',
+    'help',
+    'support',
+    'contact',
+    'feedback',
+    'faq',
+    'learn more',
+    'open',
+    'app store',
+    'play store',
+    'whatsapp',
+    'telegram',
+    'twitter',
+    'facebook',
+    'instagram',
+    'youtube',
+    'linkedin',
+    'back',
+    'close',
+    'cancel',
+    'skip',
+    'dismiss',
+    'done',
+    'ok',
+    'yes',
+    'no',
+    'retry',
+  ];
 
   static const String fileName = 'perf.yaml';
 
@@ -132,6 +270,16 @@ class PerfConfig {
 
   /// When set, code checks and fix look only under these paths (say, one feature for a demo).
   final List<String> only;
+
+  /// Labels `flutter_perf screens` never taps (whole words, any case).
+  final List<String> neverTap;
+
+  /// How many taps deep `flutter_perf screens` goes, and how many screens it stops at.
+  final int exploreDepth;
+  final int exploreMax;
+
+  /// How long `flutter_perf screens` keeps exploring (1-20 minutes).
+  final int exploreMinutes;
 
   /// analysis_options.yaml turns on always_specify_types.
   final bool typesRequired;
@@ -223,7 +371,16 @@ class ScrollStep {
 
   /// Taps only when the text is on screen: a welcome page or popup that shows sometimes.
   const ScrollStep.tapIf(this.target) : kind = 'tap_if', value = '';
+
+  /// Taps row [n] of the biggest list, so a detail page is reached whatever the rows say.
+  ScrollStep.tapRow(int n) : kind = 'tap_row', target = '', value = '$n';
+
+  /// Rebuilds the app from its first screen and runs the setup steps again.
+  const ScrollStep.restart() : kind = 'restart', target = '', value = '';
   const ScrollStep.type(this.target, this.value) : kind = 'type';
+
+  /// Types only when the field is on screen: a login a signed-in app skips.
+  const ScrollStep.typeIf(this.target, this.value) : kind = 'type_if';
   ScrollStep.wait(num seconds) : kind = 'wait', target = '', value = '$seconds';
   ScrollStep.back(int times) : kind = 'back', target = '', value = '$times';
 
@@ -254,16 +411,27 @@ List<ScrollStep> _steps(Object? raw) {
   for (final Object? item in raw) {
     final Object? tap = item is YamlMap ? item['tap'] : null;
     final Object? tapIf = item is YamlMap ? item['tap_if'] : null;
+    final Object? tapRow = item is YamlMap ? item['tap_row'] : null;
+    final Object? restart = item is YamlMap ? item['restart'] : null;
     final Object? type = item is YamlMap ? item['type'] : null;
+    final Object? typeIf = item is YamlMap ? item['type_if'] : null;
     final Object? wait = item is YamlMap ? item['wait'] : null;
     final Object? back = item is YamlMap ? item['back'] : null;
     if (item is YamlMap && item.length == 1 && tap != null) {
       steps.add(ScrollStep.tap('$tap'));
     } else if (item is YamlMap && item.length == 1 && tapIf != null) {
       steps.add(ScrollStep.tapIf('$tapIf'));
+    } else if (item is YamlMap && item.length == 1 && tapRow is int) {
+      steps.add(ScrollStep.tapRow(tapRow));
+    } else if (item is YamlMap && item.length == 1 && restart == true) {
+      steps.add(const ScrollStep.restart());
     } else if (item is YamlMap && item.length == 1 && type is YamlMap) {
       for (final MapEntry<Object?, Object?> e in type.entries) {
         steps.add(ScrollStep.type('${e.key}', '${e.value ?? ''}'));
+      }
+    } else if (item is YamlMap && item.length == 1 && typeIf is YamlMap) {
+      for (final MapEntry<Object?, Object?> e in typeIf.entries) {
+        steps.add(ScrollStep.typeIf('${e.key}', '${e.value ?? ''}'));
       }
     } else if (item is YamlMap && item.length == 1 && wait is num) {
       steps.add(ScrollStep.wait(wait));
@@ -271,7 +439,7 @@ List<ScrollStep> _steps(Object? raw) {
       steps.add(ScrollStep.back(back is int ? back : 1));
     } else {
       throw PerfConfigException(
-        'scroll steps: "$item" should be {tap: <text>}, {tap_if: <text>}, {type: {<field label>: <text>}}, '
+        'scroll steps: "$item" should be {tap: <text>}, {tap_if: <text>}, {type_if: {<field>: <text>}}, {tap_row: <n>}, {restart: true}, {type: {<field label>: <text>}}, '
         '{wait: <seconds>} or {back: <times>}',
       );
     }

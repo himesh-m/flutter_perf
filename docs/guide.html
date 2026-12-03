@@ -87,6 +87,7 @@ section { min-width: 0; }
     <div class="wrap"><table>
       <tr><th>Command</th><th>Does</th></tr>
       <tr><td><code>/flutter-perf:init</code></td><td>Installs the tool if missing, sets the project up, reads the first screens and writes the steps that reach its lists and the leak checks, then a quick check</td></tr>
+      <tr><td><code>/flutter-perf:screens</code></td><td>Find the app's screens on the phone, pick which to test (scroll, leaks), save them in <code>perf.yaml</code></td></tr>
       <tr><td><code>/flutter-perf:report</code></td><td>Measure everything (phone on USB for startup, scroll, memory, leaks, CPU, network)</td></tr>
       <tr><td><code>/flutter-perf:quick</code></td><td>Code checks only, no phone</td></tr>
       <tr><td><code>/flutter-perf:fix</code></td><td>Plan, ask, fix automatically and by hand, verify, before → after</td></tr>
@@ -126,7 +127,31 @@ flutter_perf ci          # optional: GitHub workflow that scores every PR</code>
       <tr><td>Leaks</td><td><code>leaks</code></td><td>Screens users open and close a lot: details pages, chat threads, settings, anything with a controller, stream or timer. Each is opened and closed 5 times.</td></tr>
       <tr><td>Code checks</td><td><code>only</code> (optional)</td><td>One feature folder, for a big app or a demo. Without it, all of <code>lib/</code>.</td></tr>
     </table></div>
-    <p>Easiest: say it to Claude. "Also test the Orders and Chat lists, and check Order details and Settings for leaks." It reads your code, writes the steps, and shows the change before running. <code>/flutter-perf:init</code> suggests screens the same way and asks before saving.</p>
+    <p><strong>Let it find them:</strong> with a phone on USB, <code>flutter_perf screens</code> (or <code>/flutter-perf:screens</code>) taps through the app from where your setup steps end, two taps deep, and lists every screen it reached: what it can test there and how it got there. Everything is ticked; leave out what you don't want, and it writes the rest into <code>perf.yaml</code> (the old one is kept in <code>build/flutter_perf/</code>).</p>
+<pre><code>flutter_perf found 6 screen(s) in 214 s:
+
+   1  HomePage               scroll         start
+   2  OrdersTab              scroll         tap "Orders"
+   3  OrderDetailsPage       leaks          tap "Orders" → first row of the list   (holds StreamSubscription)
+   4  SettingsPage           leaks          tap "Show menu" → tap "Settings"   (holds TextEditingController)
+      ProfileTab             -              tap "Profile"   (no list, not opened on top: nothing to measure)
+
+Left alone, never tapped:
+  "Upgrade to Pro" on HomePage - upgrade
+  "Log out" on SettingsPage - log out
+
+Test all 4? Press Enter, or type the numbers to leave out (e.g. 3 5):</code></pre>
+    <div class="wrap"><table>
+      <tr><th>Safety rule</th><th>How</th></tr>
+      <tr><td>Never buys, changes data, posts or signs out</td><td>Skips any button whose text or tooltip has a word like pay, buy, subscribe, delete, remove, send, post, share, like, follow, save, add, confirm, sign out. Add your own under <code>explore: never_tap:</code></td></tr>
+      <tr><td>Never types or toggles</td><td>Text fields, switches, checkboxes, sliders and radios are left alone</td></tr>
+      <tr><td>Never leaves the app</td><td>Skips terms, privacy, help, website, social links; if a tap still opens another app, it stops there</td></tr>
+      <tr><td>One row per list</td><td>Taps only the first row of the main list, enough to find the detail page</td></tr>
+      <tr><td>Bounded</td><td>2 taps deep, 25 screens, 10 minutes (<code>explore: depth:</code>, <code>max_screens:</code>, <code>minutes:</code>)</td></tr>
+      <tr><td>Your call</td><td>Shows everything it skipped and why; writes nothing until you choose; backs up <code>perf.yaml</code>; keeps screens and leak checks you wrote by hand</td></tr>
+    </table></div>
+    <p class="note">Use a test account in the setup steps: opening screens can still make the app call its own server (a sign-in, a view count, a saved setting), and every restart signs in again. The app stays installed with its data, so you can also sign in by hand once on the phone. Buttons with no text and no tooltip can't be tapped; it says how many, and a tooltip fixes it (screen readers need one too). Re-run <code>screens --again</code> when the app's screens change; <code>--skip 3,5</code>, <code>--use 1,2</code> and <code>--yes</code> choose without asking.</p>
+    <p>Or say it to Claude. "Also test the Orders and Chat lists, and check Order details and Settings for leaks." It reads your code, writes the steps, and shows the change before running. <code>/flutter-perf:init</code> suggests screens the same way and asks before saving.</p>
 <pre><code>scroll:
   steps:                       # once, from launch: past login or welcome
     - tap_if: Skip             # only if it shows (a welcome page, a popup)
@@ -154,6 +179,8 @@ only: [lib/features/orders/]   # optional</code></pre>
       <tr><td><code>type</code></td><td>Types into a field found by its label or hint</td></tr>
       <tr><td><code>wait</code></td><td>Waits seconds, e.g. for data to load</td></tr>
       <tr><td><code>back</code></td><td>Presses the system back button</td></tr>
+      <tr><td><code>tap_row</code></td><td>Taps row <em>n</em> of the main list, whatever it says (live data)</td></tr>
+      <tr><td><code>restart</code></td><td>Starts the app over from the first screen and runs the setup steps again</td></tr>
     </table></div>
     <p class="note">Each screen's steps start where the previous one ended. Use a test account only: <code>perf.yaml</code> is committed. A screen behind an icon with no text and no tooltip can't be reached; give the icon a tooltip (good for accessibility too).</p>
   </section>
@@ -161,7 +188,7 @@ only: [lib/features/orders/]   # optional</code></pre>
   <section>
     <h2>Getting the most out of it</h2>
     <ul>
-      <li><strong>Start a project:</strong> <code>init</code> → <code>report</code> with a phone → <code>budgets</code> → <code>baseline</code>, then commit <code>perf.yaml</code> and <code>perf_baseline.json</code>. Every later run shows the change against that baseline.</li>
+      <li><strong>Start a project:</strong> <code>init</code> → <code>screens</code> → <code>report</code> with a phone → <code>budgets</code> → <code>baseline</code>, then commit <code>perf.yaml</code> and <code>perf_baseline.json</code>. Every later run shows the change against that baseline.</li>
       <li><strong>While building a feature:</strong> <code>/flutter-perf:quick</code> takes under a minute and needs no phone. The push check runs it for you.</li>
       <li><strong>Before a release or a big PR:</strong> <code>/flutter-perf:report</code> on a phone, then <code>/flutter-perf:fix</code>. <code>compare main</code> shows what your branch changed.</li>
       <li><strong>Keep it from slipping:</strong> <code>/flutter-perf:ci</code> scores every pull request and comments the scorecard on it.</li>
@@ -195,6 +222,7 @@ only: [lib/features/orders/]   # optional</code></pre>
     <div class="wrap"><table>
       <tr><th>Command</th><th>Does</th><th>Time</th></tr>
       <tr><td><code>report</code></td><td>Everything: code, APK + iOS size with package breakdown, and on a phone: startup, scroll, memory, plus the DevTools-style sections below</td><td>~10 min</td></tr>
+      <tr><td><code>screens</code></td><td>Taps through the app on the phone (safely, see above), lists its screens, writes the ones you keep into <code>perf.yaml</code></td><td>~5-10 min</td></tr>
       <tr><td><code>report --quick</code></td><td>Code checks only</td><td>&lt; 1 min</td></tr>
       <tr><td><code>fix</code></td><td>Plans fixes, applies the automatic ones after a yes, checks analyze + tests, rolls back on failure</td><td>~1 min</td></tr>
       <tr><td><code>clean-assets</code></td><td>Lists unused assets, deletes only those you approve one by one, restores all if the app breaks</td><td>~1 min</td></tr>
@@ -279,6 +307,5 @@ only: [lib/features/orders/]   # optional</code></pre>
     <p>100 at or under budget, down to 0 at twice the budget. Code findings and leaks cost 25 each (missing <code>const</code>: 2). Overall = average of the aspects both runs measured.</p>
   </section>
 </main>
-
 </body>
 </html>

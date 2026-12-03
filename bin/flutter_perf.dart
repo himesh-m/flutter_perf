@@ -10,6 +10,7 @@ import 'package:flutter_perf/src/commands/devtools.dart';
 import 'package:flutter_perf/src/commands/fix.dart';
 import 'package:flutter_perf/src/commands/init.dart';
 import 'package:flutter_perf/src/commands/report.dart';
+import 'package:flutter_perf/src/commands/screens.dart';
 import 'package:flutter_perf/src/config.dart';
 
 Future<void> main(List<String> args) async {
@@ -19,6 +20,7 @@ Future<void> main(List<String> args) async {
           'Performance scorecard for any Flutter app: size, startup, scrolling and code, scored out of 100.',
         )
         ..addCommand(_Init())
+        ..addCommand(_Screens())
         ..addCommand(_Report())
         ..addCommand(_Fix())
         ..addCommand(_Compare())
@@ -357,6 +359,51 @@ class _CleanAssets extends Command<int> {
       tests: a.flag('tests'),
     );
   }
+}
+
+class _Screens extends Command<int> {
+  _Screens() {
+    argParser
+      ..addOption(
+        'device',
+        help: 'Device id to use instead of the first plugged-in phone.',
+      )
+      ..addFlag(
+        'yes',
+        negatable: false,
+        help: 'Test every screen found, without asking.',
+      )
+      ..addOption(
+        'skip',
+        help: 'Numbers from the list to leave out, e.g. "3,5".',
+      )
+      ..addOption(
+        'use',
+        help: 'Only these numbers from the list, e.g. "1,2,4".',
+      )
+      ..addFlag(
+        'again',
+        negatable: false,
+        help:
+            'Look for screens on the phone again instead of using the last search.',
+      );
+  }
+
+  @override
+  String get name => 'screens';
+  @override
+  String get description =>
+      'Find the app\'s screens on the phone, choose which to test, and write them into perf.yaml.';
+
+  @override
+  Future<int> run() => runScreens(
+    PerfConfig.load(_root),
+    deviceId: argResults?.option('device'),
+    yes: argResults?.flag('yes') ?? false,
+    skip: argResults?.option('skip'),
+    use: argResults?.option('use'),
+    again: argResults?.flag('again') ?? false,
+  );
 }
 
 class _Devtools extends Command<int> {

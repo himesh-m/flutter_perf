@@ -93,8 +93,9 @@ Future<int> runInit(
   stdout.writeln(
     '''
 
-Next:
-  flutter_perf report          measure everything (plug a phone in by USB for startup and scroll)
+Next (plug a phone in by USB):
+  flutter_perf screens         find the app's screens, choose which to test
+  flutter_perf report          measure everything
   flutter_perf budgets         set size and startup budgets from that run
   flutter_perf baseline        save that run as perf_baseline.json and commit it
   flutter_perf fix             fix what can be fixed automatically

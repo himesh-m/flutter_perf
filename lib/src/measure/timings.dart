@@ -37,6 +37,56 @@ class Timings {
   final String out;
   final List<ReportSection> _sections = <ReportSection>[];
 
+  /// Taps through the app from where the setup steps end and returns what `_exploreApp` found
+  /// (screens, how to reach each, what it left alone), or `{error: ...}`.
+  Future<Map<String, Object?>> explore() async {
+    if (!_hasIntegrationTest) {
+      return <String, Object?>{
+        'error':
+            'integration_test is not in dev_dependencies - run flutter_perf init',
+      };
+    }
+    shell.step(
+      'exploring the app on ${device.name} (up to ${config.exploreMax} screens, ${config.exploreDepth} taps deep - keep it unlocked)',
+    );
+    final Map<String, Object?> data = await _drive(
+      phoneTestFor(
+        config.entryImport,
+        config.scrollSteps,
+        const <ScrollScreen>[],
+        benchmark: false,
+        asyncMain: _asyncMain,
+        trace: false,
+        package: config.package,
+        libDir: Directory('${config.root}/lib').absolute.uri.toString(),
+        explore: true,
+        exploreDepth: config.exploreDepth,
+        exploreMax: config.exploreMax,
+        exploreMinutes: config.exploreMinutes,
+        neverTap: config.neverTap,
+        appWidgets: appClasses().keys,
+      ),
+    );
+    if (data['scroll_error'] case final Object e) {
+      return <String, Object?>{'error': '$e'};
+    }
+    final Map<String, Object?> found = asMap(data['explore']);
+    final List<Object?> failures = data['failures'] is List<Object?>
+        ? data['failures'] as List<Object?>
+        : <Object?>[];
+    // The app threw part-way: keep what was found, and say why it stopped.
+    if (found.isNotEmpty && failures.isNotEmpty && found['stopped'] == null) {
+      found['stopped'] =
+          'the app threw an error (${'${failures.first}'.split('\n').where((String l) => l.trim().isNotEmpty).take(2).join(' ').trim()}) - fix it or add the button that led there to explore.never_tap';
+    }
+    return found.isEmpty
+        ? <String, Object?>{
+            'error':
+                'the app did not report any screens${data['last_step'] == null ? '' : ' (it stopped at "${data['last_step']}")'} - see ${shell.logPath('flutter_perf_phone')}',
+          }
+        : found;
+  }
+
   Future<PhoneResult> run({
     required int startupRuns,
     required bool benchmark,
@@ -83,7 +133,7 @@ class Timings {
       _traces(data);
       if (screens.isNotEmpty || data['first_screen_ms'] != null) {
         _sections.addAll(
-          PhoneSections(data, config.package, _appClasses()).build(metrics),
+          PhoneSections(data, config.package, appClasses()).build(metrics),
         );
       }
     }
@@ -192,7 +242,7 @@ class Timings {
     final List<Object?> names = data['screens'] is List<Object?>
         ? data['screens'] as List<Object?>
         : <Object?>[];
-    final Map<String, String> yours = _appClasses();
+    final Map<String, String> yours = appClasses();
     for (int i = 0; i < names.length; i++) {
       if (data['trace_${i}_error'] case final Object error) {
         stdout.writeln(
@@ -240,33 +290,8 @@ class Timings {
   }
 
   /// Widget and render object classes declared in lib/, with their files.
-  Map<String, String> _appClasses() {
-    final Map<String, String> found = <String, String>{};
-    final Directory lib = Directory('${config.root}/lib');
-    if (!lib.existsSync()) return found;
-    final RegExp cls = RegExp(
-      r'^class\s+(\w+)\b[^{]*\bextends\s+(\w+)',
-      multiLine: true,
-    );
-    for (final File f
-        in lib
-            .listSync(recursive: true)
-            .whereType<File>()
-            .where((File f) => f.path.endsWith('.dart'))) {
-      final String rel = f.path.substring(config.root.length + 1);
-      if (config.excluded(rel)) continue;
-      for (final RegExpMatch m in cls.allMatches(f.readAsStringSync())) {
-        final String parent = m.group(2) ?? '';
-        if (parent.contains('Widget') ||
-            parent.startsWith('Render') ||
-            parent.contains('Scroll') ||
-            parent.contains('Builder')) {
-          found[m.group(1) ?? ''] = '`$rel`';
-        }
-      }
-    }
-    return found;
-  }
+  /// Widget classes declared in lib/, with their files.
+  Map<String, String> appClasses() => appWidgetClasses(config);
 
   String _slug(String s) => s
       .toLowerCase()
@@ -447,6 +472,9 @@ class Timings {
           'drive',
           '--profile',
           '--no-dds',
+          // Without it, flutter drive uninstalls the app at the end - and the phone's copy of
+          // the app, with its data (a signed-in test account), goes with it.
+          '--keep-app-running',
           '-d',
           device.id,
           ..._flavorArgs,
@@ -457,8 +485,18 @@ class Timings {
         ],
         log: name,
         timeout: const Duration(minutes: 30),
-        stopOn: 'Could not build the precompiled application',
+        // Either line means the test will never report back: stop instead of waiting.
+        stopOn: RegExp(
+          'Could not build the precompiled application|Your debugging device seems wirelessly connected',
+        ),
       );
+      if (!result.existsSync() &&
+          '${drive.stdout}'.contains('seems wirelessly connected')) {
+        return <String, Object?>{
+          'scroll_error':
+              '${device.name.trim()} is on Wi-Fi, where iOS blocks the test from reporting back - plug it in by USB',
+        };
+      }
       if (!result.existsSync() &&
           '${drive.stdout}'.contains(
             'Could not build the precompiled application',
@@ -511,4 +549,33 @@ class Timings {
     final Directory d = Directory(path);
     if (d.existsSync() && d.listSync().isEmpty) d.deleteSync();
   }
+}
+
+/// Widget classes declared in [config]'s lib/, with their files.
+Map<String, String> appWidgetClasses(PerfConfig config) {
+  final Map<String, String> found = <String, String>{};
+  final Directory lib = Directory('${config.root}/lib');
+  if (!lib.existsSync()) return found;
+  final RegExp cls = RegExp(
+    r'^class\s+(\w+)\b[^{]*\bextends\s+(\w+)',
+    multiLine: true,
+  );
+  for (final File f
+      in lib
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((File f) => f.path.endsWith('.dart'))) {
+    final String rel = f.path.substring(config.root.length + 1);
+    if (config.excluded(rel)) continue;
+    for (final RegExpMatch m in cls.allMatches(f.readAsStringSync())) {
+      final String parent = m.group(2) ?? '';
+      if (parent.contains('Widget') ||
+          parent.startsWith('Render') ||
+          parent.contains('Scroll') ||
+          parent.contains('Builder')) {
+        found[m.group(1) ?? ''] = '`$rel`';
+      }
+    }
+  }
+  return found;
 }

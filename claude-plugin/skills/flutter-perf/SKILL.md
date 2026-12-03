@@ -1,7 +1,7 @@
 ---
 name: flutter-perf
-description: Installs flutter_perf from its repo if it is missing, sets it up in a Flutter project, and runs any of its commands - init, report (startup, scroll, memory, leaks, CPU, network, size, code), quick, fix, clean-assets, budgets, baseline, compare, devtools, ci, update. Use for /flutter-perf <command>, or whenever someone asks to check, measure, score, profile or speed up a Flutter app or set up flutter_perf.
-argument-hint: "[init | report | quick | fix | clean-assets | budgets | baseline | compare <branch> | devtools | ci | update]"
+description: Installs flutter_perf from its repo if it is missing, sets it up in a Flutter project, and runs any of its commands - init, screens, report (startup, scroll, memory, leaks, CPU, network, size, code), quick, fix, clean-assets, budgets, baseline, compare, devtools, ci, update. Use for /flutter-perf <command>, or whenever someone asks to check, measure, score, profile or speed up a Flutter app or set up flutter_perf.
+argument-hint: "[init | screens | report | quick | fix | clean-assets | budgets | baseline | compare <branch> | devtools | ci | update]"
 ---
 
 # /flutter-perf: install, set up and run flutter_perf
@@ -15,6 +15,7 @@ shows before → after. This skill installs it, sets the project up, then runs w
 | Command | Does |
 |---|---|
 | `init` | Steps 1 and 2: install or update the tool, set this project up, write the steps that reach its lists, then a quick check |
+| `screens` | Find the app's screens on the phone, let the user pick which to test, save them in perf.yaml |
 | `report` (or nothing) | Step 1, step 2 if `perf.yaml` is missing, then a full measure (phone on USB for startup and scroll) |
 | `quick` | Code checks only, no phone, under a minute |
 | `fix` | Measure, plan, ask, fix automatically and by hand, verify, before → after |
@@ -64,7 +65,16 @@ home, splash, welcome or login pages) and fill in `perf.yaml`:
 - Flavors: `init` picks `app.flavor`/`entry` for size and `phone_flavor`/`phone_entry` for the
   phone; check they exist and the phone one can be installed (usually dev or staging).
 
-**Propose, then ask.** Find the candidates in the code (tabs, routes, `ListView`/`SliverList`
+**With a phone on USB, let the phone find them:** run `flutter_perf screens` (in the
+background, ~10 min). It taps through the app from where `scroll.steps` end - never anything
+that buys, changes data, posts, signs out or leaves the app (`explore.never_tap` in perf.yaml
+adds words) - and prints a numbered list: screen, scroll and/or leaks, how to get there, and
+what it left alone. Without a terminal it writes nothing. Show the user the list, ask which
+numbers to leave out (AskUserQuestion when available), then run
+`flutter_perf screens --skip <numbers>` (or `--yes` for all, `--use <numbers>`) - that reuses the
+search, no phone needed. Say what it couldn't reach (buttons with no text or tooltip).
+
+**Without a phone, propose from the code.** Find the candidates in the code (tabs, routes, `ListView`/`SliverList`
 screens, detail pages pushed from a list, screens with controllers or subscriptions). Show a
 short table - screen, why it matters, scroll or leaks, the steps to reach it - and let the
 user pick (AskUserQuestion with multi-select when available). Write only what they chose.
